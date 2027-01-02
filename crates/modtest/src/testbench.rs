@@ -105,10 +105,10 @@ struct PairBench;
 
 impl BlockMenu for PairBench {
     fn result(&mut self, inputs: &[Slot]) -> Slot {
-        inputs[0].filter(|s| s.name() == "cobblestone").and_then(|_| Stack::named("dirt", 2))
+        inputs[0].as_ref().filter(|s| s.name() == "cobblestone").and_then(|_| Stack::named("dirt", 2))
     }
     fn take(&mut self, inputs: &mut [Slot]) {
-        inputs[0] = inputs[0].and_then(|s| s.with(s.count - 1));
+        inputs[0] = inputs[0].as_ref().and_then(|s| s.with(s.count - 1));
     }
 }
 

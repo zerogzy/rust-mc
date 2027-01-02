@@ -58,13 +58,13 @@ fn 修理留下的诅咒看这个世界的附魔() {
     let curse = |id: &str| std::sync::Arc::new(Enchantments::new(Vec::new(), [(CURSE.to_string(), vec![id.to_string()])].into()));
     let list = Compound::from([("t:a".to_string(), Tag::Int(1)), ("t:b".to_string(), Tag::Int(1))]);
     let comps = sim::components::Comps::new([(ENCHANTMENTS.to_string(), Some(Tag::Compound(list)))].into());
-    let sword = Stack { comps, damage: 200, ..Stack::named("iron_sword", 1).expect("前提：有铁剑") };
+    let sword = Stack { damage: 200, ..Stack::named("iron_sword", 1).expect("前提：有铁剑") }.with_comps(comps);
     // 摆上两把，马上算结果
     let kept = |g: &mut Game| {
-        (g.inv.craft[0], g.inv.craft[1]) = (Some(sword), Some(sword));
+        (g.inv.craft[0], g.inv.craft[1]) = (Some(sword.clone()), Some(sword.clone()));
         g.menu.calc(&g.inv);
-        let s = g.menu.result.expect("修得出来");
-        read(&s, ENCHANTMENTS).into_iter().map(|e| e.0).collect::<Vec<_>>()
+        let s = g.menu.result.as_ref().expect("修得出来");
+        read(s, ENCHANTMENTS).into_iter().map(|e| e.0).collect::<Vec<_>>()
     };
     let mut g = Game::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
     g.inv = Default::default();

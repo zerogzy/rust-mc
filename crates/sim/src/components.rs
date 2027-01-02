@@ -1,15 +1,17 @@
 //! 物品组件（openspec 变更 commands-items，design.md D1～D3），照原版 26.3 `core/component/{DataComponentPatch,PatchedDataComponentMap}`。
 //!
-//! [`Stack`](crate::item::Stack) 里只放补丁的编号（[`Comps`]，默认是没有）。同样的补丁只有一个编号，比编号就是比内容；
-//! 补丁不释放。耐久和名字的纯文字不在补丁里，在 `Stack` 自己的字段里。组件名都是全名（`minecraft:lore`）。
+//! [`Stack`](crate::item::Stack) 的数据里放共享的补丁（[`Comps`]，默认是没有）。同样的补丁只有一份，比指针就是比内容；
+//! 没有物品拿着就释放。耐久和名字的纯文字不在补丁里，`Stack` 另外记着。组件名都是全名（`minecraft:lore`）。
 
 use crate::alchemy::PotionContents;
 use crate::commands::nbt::{Compound, Tag};
 use crate::item::{Name, Stack};
+use crate::shared::{Kind, Shared, Table};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write;
-use std::sync::{LazyLock, OnceLock, RwLock};
+use std::hash::{Hash, Hasher};
+use std::sync::{LazyLock, OnceLock};
 use world::blocks::{Rarity, reg};
 
 /// `DataComponentPatch`：组件 → 值，`None` = 去掉默认的。
@@ -18,6 +20,8 @@ pub type Patch = BTreeMap<String, Option<Tag>>;
 /// 一份补丁和常用的几样（不用每次去翻）。
 struct Entry {
     patch: Patch,
+    /// 补丁写成的文字，内容一样就是它一样：`Tag` 里的小数没法直接比（NaN、正负 0）。
+    key: String,
     max_stack: Option<u8>,
     /// 外层 `None` = 照默认；里层 `None` = 去掉了。
     max_damage: Option<Option<u16>>,
@@ -26,39 +30,35 @@ struct Entry {
     potion: OnceLock<PotionContents>,
 }
 
-#[derive(Default)]
-struct Table {
-    list: Vec<&'static Entry>,
-    /// 补丁写成的文字 → 编号。
-    ids: HashMap<String, u32>,
+impl Kind for Entry {
+    fn table() -> &'static Table<Self> {
+        static T: Table<Entry> = Table::new();
+        &T
+    }
+
+    fn same(&self, o: &Self) -> bool {
+        self.key == o.key
+    }
+
+    fn feed(&self, h: &mut impl Hasher) {
+        self.key.hash(h);
+    }
 }
 
-static TABLE: LazyLock<RwLock<Table>> = LazyLock::new(RwLock::default);
-
 /// 物品带的补丁；默认是没有。
-#[derive(Clone, Copy, Default, PartialEq, Eq, Hash)]
-pub struct Comps(u32);
+#[derive(Clone, Default, PartialEq, Eq, Hash)]
+pub struct Comps(Option<Shared<Entry>>);
 
 impl Comps {
+    pub(crate) const NONE: Self = Self(None);
+
     /// 空的补丁就是没有。
     pub fn new(p: Patch) -> Self {
-        Self(patch_id(p))
+        Self((!p.is_empty()).then(|| Shared::new(Entry::new(p))))
     }
 
     pub fn is_empty(&self) -> bool {
-        self.0 == 0
-    }
-
-    /// 兼容桥把补丁当一个数交给 Java 用，别处不用。
-    #[doc(hidden)]
-    pub fn number(&self) -> u32 {
-        self.0
-    }
-
-    /// [`Self::number`] 反过来。
-    #[doc(hidden)]
-    pub fn of_number(n: u32) -> Self {
-        Self(n)
+        self.0.is_none()
     }
 }
 
@@ -68,39 +68,34 @@ impl std::fmt::Debug for Comps {
     }
 }
 
-/// 补丁 → 编号；空的是 0。
-fn patch_id(patch: Patch) -> u32 {
-    if patch.is_empty() {
-        return 0;
+impl Entry {
+    fn new(patch: Patch) -> Self {
+        let mut key = String::new();
+        for (k, v) in &patch {
+            let _ = match v {
+                Some(v) => write!(key, "{k}={v},"),
+                None => write!(key, "!{k},"),
+            };
+        }
+        let int = |k: &str| patch.get(k).map(|v| v.as_ref().map(Tag::as_i64));
+        Entry {
+            max_stack: int("minecraft:max_stack_size").map(|v| v.map_or(1, |v| v.clamp(1, 99) as u8)),
+            max_damage: int("minecraft:max_damage").map(|v| v.map(|v| v.clamp(1, u16::MAX as i64) as u16)),
+            unbreakable: matches!(patch.get("minecraft:unbreakable"), Some(Some(_))),
+            potion: OnceLock::new(),
+            key,
+            patch,
+        }
     }
-    let mut key = String::new();
-    for (k, v) in &patch {
-        let _ = match v {
-            Some(v) => write!(key, "{k}={v},"),
-            None => write!(key, "!{k},"),
-        };
-    }
-    let mut t = TABLE.write().unwrap_or_else(|e| e.into_inner());
-    if let Some(&id) = t.ids.get(&key) {
-        return id;
-    }
-    let int = |k: &str| patch.get(k).map(|v| v.as_ref().map(Tag::as_i64));
-    let entry = Entry {
-        max_stack: int("minecraft:max_stack_size").map(|v| v.map_or(1, |v| v.clamp(1, 99) as u8)),
-        max_damage: int("minecraft:max_damage").map(|v| v.map(|v| v.clamp(1, u16::MAX as i64) as u16)),
-        unbreakable: matches!(patch.get("minecraft:unbreakable"), Some(Some(_))),
-        potion: OnceLock::new(),
-        patch,
-    };
-    t.list.push(Box::leak(Box::new(entry)));
-    let id = t.list.len() as u32;
-    t.ids.insert(key, id);
-    id
 }
 
 fn entry(c: &Comps) -> Option<&Entry> {
-    let i = (c.0 as usize).checked_sub(1)?;
-    TABLE.read().unwrap_or_else(|e| e.into_inner()).list.get(i).copied()
+    c.0.as_deref()
+}
+
+/// 活着的补丁有几份（[`crate::item::live_data`]）。
+pub(crate) fn live() -> usize {
+    Entry::table().live()
 }
 
 /// 补丁的内容；没有补丁的是空的。
@@ -149,12 +144,12 @@ pub fn load(s: &str) -> Comps {
 }
 
 /// 同 [`load`]，但是有一个组件读不懂就是 `None`，不悄悄扔掉；统一写法（[`save`]）超过 `max` 个 UTF-16 单位的也不收：
-/// 药水的效果短的写成长的，会长几倍，收下就发不出去了。不收的不占编号。
+/// 药水的效果短的写成长的，会长几倍，收下就发不出去了。
 pub fn try_load(s: &str, max: usize) -> Option<Comps> {
     accept(s, max).map(Comps::new)
 }
 
-/// [`try_load`] 收不收，不登记。
+/// [`try_load`] 收不收。
 pub fn readable(s: &str, max: usize) -> bool {
     accept(s, max).is_some()
 }
@@ -165,10 +160,10 @@ fn accept(s: &str, max: usize) -> Option<Patch> {
     (whole && fits).then_some(p)
 }
 
-/// 这份补丁（[`save`] 那样写的）登记过没有，不登记它。测试查有没有白登记用。
+/// 有没有物品正拿着这份补丁（[`save`] 那样写的）。测试用。
 pub fn is_registered(s: &str) -> bool {
     let p = parse(s).expect("补丁写得不对").0;
-    TABLE.read().unwrap_or_else(|e| e.into_inner()).list.iter().any(|e| e.patch == p)
+    Entry::table().any(|e| e.patch == p)
 }
 
 /// 补丁，和是不是每一个组件都读懂了。
@@ -335,7 +330,7 @@ pub fn get(s: &Stack, key: &str) -> Option<Tag> {
         MAP_ID if crate::map::is_map(s) => return map_number(s),
         _ => {}
     }
-    match patch(&s.comps).get(key) {
+    match patch(s.comps()).get(key) {
         Some(v) => v.clone(),
         None => default_of(s.id, key),
     }
@@ -351,11 +346,11 @@ fn map_number(s: &Stack) -> Option<Tag> {
 
 /// 起的名字：纯文字以 `title` 为准（铁砧改的是它），文字没变时用补丁里带颜色的那份。
 fn custom_name(s: &Stack) -> Option<Tag> {
-    if s.title.is_empty() {
+    if s.title().is_empty() {
         return None;
     }
-    let text = s.title.as_str();
-    let rich = patch(&s.comps).get("minecraft:custom_name").and_then(Option::as_ref);
+    let text = s.title().as_str();
+    let rich = patch(s.comps()).get("minecraft:custom_name").and_then(Option::as_ref);
     Some(rich.filter(|t| plain(t) == text).cloned().unwrap_or_else(|| Tag::String(text.to_string())))
 }
 
@@ -394,24 +389,24 @@ pub fn show(t: &Tag, tr: &dyn Fn(&str, &[String]) -> String) -> (String, Option<
 pub fn name_text(s: &Stack) -> Option<crate::text::Text> {
     use crate::text::Text;
     let by_item = || crate::item_behavior::name(s).map(Text::key);
-    if s.title.is_empty() && s.comps.is_empty() {
+    if s.title().is_empty() && s.comps().is_empty() {
         return by_item();
     }
     if let Some(t) = custom_name(s) {
         return Some(Text::of_tag(&t));
     }
-    let own = patch(&s.comps);
+    let own = patch(s.comps());
     let title = own.get("minecraft:written_book_content").and_then(|t| book_title(t.as_ref()?));
     title.map(Text::from).or_else(by_item).or_else(|| own.get("minecraft:item_name").map(|t| t.as_ref().map_or_else(Default::default, Text::of_tag)))
 }
 
 /// 去掉玩家起的名字的样子，别的不变（铁砧比「改没改名」用）。
 pub fn unnamed(s: &Stack) -> Stack {
-    let mut s = Stack { title: Name::default(), ..s.clone() };
-    if patch(&s.comps).contains_key("minecraft:custom_name") {
-        let mut p = patch(&s.comps).clone();
+    let mut s = s.clone().with_title(Name::default());
+    if patch(s.comps()).contains_key("minecraft:custom_name") {
+        let mut p = patch(s.comps()).clone();
         p.remove("minecraft:custom_name");
-        s.comps = Comps::new(p);
+        s.set_comps(Comps::new(p));
     }
     s
 }
@@ -427,7 +422,7 @@ pub fn name(s: &Stack, tr: &dyn Fn(&str, &[String]) -> String) -> Option<(String
     if let Some(t) = custom_name(s) {
         return Some(show(&t, tr));
     }
-    let own = patch(&s.comps);
+    let own = patch(s.comps());
     if let Some(t) = own.get("minecraft:written_book_content").and_then(|t| book_title(t.as_ref()?)) {
         return Some((t.to_string(), None));
     }
@@ -440,7 +435,7 @@ pub fn name(s: &Stack, tr: &dyn Fn(&str, &[String]) -> String) -> Option<(String
 
 /// 照 `ItemStack.applyComponents` 把 `more` 加到物品上。和默认一样的不留在补丁里。
 pub fn apply(s: &mut Stack, more: &Patch) {
-    let mut now = patch(&s.comps).clone();
+    let mut now = patch(s.comps()).clone();
     for (k, v) in more {
         match (k.as_str(), v) {
             ("minecraft:damage", Some(v)) => {
@@ -454,7 +449,7 @@ pub fn apply(s: &mut Stack, more: &Patch) {
             }
             ("minecraft:damage", None) => s.damage = 0,
             ("minecraft:custom_name", v) => {
-                s.title = v.as_ref().map_or(Name::default(), |t| Name::new(&plain(t)));
+                s.set_title(v.as_ref().map_or(Name::default(), |t| Name::new(&plain(t))));
                 now.remove(k);
                 // 纯文字的 `title` 里已经有了；去掉名字就是没有名字
                 if let Some(t) = v.as_ref().filter(|t| !matches!(t, Tag::String(_))) {
@@ -476,12 +471,12 @@ pub fn apply(s: &mut Stack, more: &Patch) {
             now.insert(k.clone(), v.clone());
         }
     }
-    s.comps = Comps::new(now);
+    s.set_comps(Comps::new(now));
 }
 
 /// 物品身上和默认不一样的全部组件（`ItemStack.getComponentsPatch`），耐久、名字、地图的编号也在里面。
 pub fn of_stack(s: &Stack) -> Patch {
-    let mut p = patch(&s.comps).clone();
+    let mut p = patch(s.comps()).clone();
     if s.damage > 0 {
         p.insert("minecraft:damage".into(), Some(Tag::Int(s.damage as i32)));
     }
@@ -502,7 +497,7 @@ pub fn of_stack(s: &Stack) -> Patch {
 pub fn rarity(s: &Stack) -> Rarity {
     const KEY: &str = "minecraft:rarity";
     let own = reg().item_of(s.id).map_or(Rarity::Common, |i| i.rarity);
-    let base = if own != Rarity::Common && !patch(&s.comps).contains_key(KEY) {
+    let base = if own != Rarity::Common && !patch(s.comps()).contains_key(KEY) {
         own
     } else {
         match get(s, KEY).as_ref().and_then(Tag::as_str) {
@@ -525,7 +520,7 @@ pub fn hides_tooltip(s: &Stack) -> bool {
 }
 
 /// 这个组件（完整 id）在提示框里写不写（`TooltipDisplay.shows`）。
-pub(crate) fn shown(s: &Stack, component: &str) -> bool {
+pub fn shown(s: &Stack, component: &str) -> bool {
     let Some(Tag::Compound(c)) = get(s, "minecraft:tooltip_display") else { return true };
     let hidden = matches!(c.get("hidden_components"), Some(Tag::List(l)) if l.iter().filter_map(Tag::as_str).any(|k| crate::commands::full_id(k) == component));
     !hidden && !hides_tooltip(s)
@@ -542,7 +537,7 @@ pub fn bees_tooltip(s: &Stack, tr: &dyn Fn(&str, &[String]) -> String) -> Option
 /// 附魔的名字在这几行前面，见 [`crate::enchantment::tooltip`]。
 pub fn tooltip(s: &Stack, base_speed: f64, all: &crate::enchantment::Enchantments, tr: &dyn Fn(&str, &[String]) -> String) -> Vec<(String, u32, bool)> {
     let mut out = Vec::new();
-    if !s.comps.is_empty()
+    if !s.comps().is_empty()
         && shown(s, "minecraft:lore")
         && let Some(Tag::List(l)) = get(s, "minecraft:lore")
     {
@@ -554,7 +549,7 @@ pub fn tooltip(s: &Stack, base_speed: f64, all: &crate::enchantment::Enchantment
         }
     }
     out.extend(crate::item_modifiers::lines(s, base_speed, all, tr).into_iter().map(|(text, color)| (text, color, false)));
-    if entry(&s.comps).is_some_and(|e| e.unbreakable) && shown(s, "minecraft:unbreakable") {
+    if entry(s.comps()).is_some_and(|e| e.unbreakable) && shown(s, "minecraft:unbreakable") {
         out.push((tr("item.unbreakable", &[]), 0x5555FF, false));
     }
     if let Some(Tag::Compound(c)) = get(s, "minecraft:block_state")
@@ -672,13 +667,13 @@ mod tests {
     fn patches_are_interned_without_defaults() {
         let (mut a, mut b) = (stack("stone"), stack("stone"));
         set(&mut a, "max_stack_size", Some(Tag::Int(64)));
-        assert_eq!(a.comps, Comps::default());
+        assert_eq!(*a.comps(), Comps::default());
         set(&mut a, "rarity", Some(Tag::String("epic".into())));
         assert!(!a.same(&b));
         set(&mut b, "rarity", Some(Tag::String("epic".into())));
         assert!(a.same(&b));
         set(&mut a, "rarity", Some(Tag::String("common".into())));
-        assert_eq!(a.comps, Comps::default());
+        assert_eq!(*a.comps(), Comps::default());
     }
 
     #[test]
@@ -706,11 +701,11 @@ mod tests {
         let rich = Tag::Compound(Compound::from([("text".into(), Tag::String("x".into())), ("color".into(), Tag::String("red".into()))]));
         let mut s = stack("stone");
         set(&mut s, "custom_name", Some(rich.clone()));
-        assert_eq!((s.title.as_str(), get(&s, "minecraft:custom_name")), ("x", Some(rich)));
-        s.title = Name::new("y");
+        assert_eq!((s.title().as_str(), get(&s, "minecraft:custom_name")), ("x", Some(rich)));
+        s.set_title(Name::new("y"));
         assert_eq!(get(&s, "minecraft:custom_name"), Some(Tag::String("y".into())));
         set(&mut s, "custom_name", None);
-        assert_eq!((s.title, s.comps), (Name::default(), Comps::default()));
+        assert_eq!((s.title(), s.comps()), (&Name::default(), &Comps::default()));
     }
 
     /// 导出的默认值和引擎自己的堆叠数、耐久对得上，不然条件和实际不一致。

@@ -75,14 +75,14 @@ impl Lan {
     }
 
     /// 接新连接、收包，事件和模组消息接在 `inlet` 后面。
-    pub(crate) fn poll(&self, inlet: &mut Inlet) {
+    pub(crate) fn poll(&self, inlet: &mut Inlet, kind: &world::dimension::DimensionType) {
         // 处理器里可能执行 `unpublish`，所以不拿着锁调它们
         let (open, mut hooks) = {
             let mut s = self.state();
             inlet.0.extend(s.left.drain(..).map(Inbound::Event));
             let Some(open) = s.open.take() else { return };
             let online = open.listener.players().map(|c| c.profile().expect("在游戏里的都登录过").clone()).collect();
-            (open, Hooks { owner: s.options.owner.clone(), motd: s.options.motd(), online })
+            (open, Hooks { owner: s.options.owner.clone(), motd: s.options.motd(), online, kind })
         };
         let mut open = open;
         open.listener.tick(&mut hooks);
@@ -166,15 +166,16 @@ impl LanHost for Lan {
     }
 }
 
-struct Hooks {
+struct Hooks<'a> {
+    kind: &'a world::dimension::DimensionType,
     owner: GameProfile,
     motd: String,
     online: Vec<GameProfile>,
 }
 
-impl ServerHooks for Hooks {
+impl ServerHooks for Hooks<'_> {
     fn server_data(&mut self, _: &GameProfile) -> Arc<ServerData> {
-        Arc::new(ServerData { brand: "rust-mc".into(), registries: protocol::content::registries(), ..Default::default() })
+        Arc::new(ServerData { brand: "rust-mc".into(), registries: crate::sync::level_registries(self.kind), ..Default::default() })
     }
 
     /// 离线模式谁都能报房主的名字，进来了就会被当成房主。

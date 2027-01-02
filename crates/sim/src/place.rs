@@ -207,6 +207,8 @@ pub struct Edits<'a> {
     pub(crate) fell: Option<Option<(glam::DVec3, Option<f32>)>>,
     /// 正在右键模组方块的那只手（compat-bridge）。
     pub(crate) using: Option<crate::behavior::Using>,
+    /// 哪个玩家在动手（实体编号，0 = 不是玩家）：他点着的 TNT 记在他名下。
+    pub by: u32,
 }
 
 /// 处理器看到的世界：先看这批改过的。
@@ -401,7 +403,7 @@ pub(crate) fn growing(b: &Block) -> Option<(&'static str, &'static str, usize)> 
 
 impl<'a> Edits<'a> {
     pub fn new(world: &'a dyn View, lv: &'a mut Level) -> Self {
-        Self { world, lv, height: world.height(), map: Default::default(), order: Vec::new(), budget: 200_000, blast: None, quiet: None, placer_use: None, ie_undo: false, querying: Vec::new(), depth: 0, warned: false, spent: 0, set_flags: crate::behavior::UPDATE_ALL, open_menu: None, ride: None, fell: None, using: None }
+        Self { world, lv, height: world.height(), map: Default::default(), order: Vec::new(), budget: 200_000, blast: None, quiet: None, placer_use: None, ie_undo: false, querying: Vec::new(), depth: 0, warned: false, spent: 0, set_flags: crate::behavior::UPDATE_ALL, open_menu: None, ride: None, fell: None, using: None, by: 0 }
     }
 
     /// 取走模组要打开的界面（`BlockCtx::open_menu`、`open_container`）。
@@ -571,6 +573,10 @@ impl<'a> Edits<'a> {
         }
         let was = self.get(p);
         if was == id {
+            // 没加载的次维度把未知格子读成空气。显式清除也要留下覆盖，否则生成时又出现。
+            if id == AIR && self.lv.dimension != world::dimension::overworld() && !self.loaded_at(p) {
+                self.put(p, id);
+            }
             return;
         }
         let stays = self.changed(p, was, id);

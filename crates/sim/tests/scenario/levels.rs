@@ -42,7 +42,7 @@ fn two_frames(shared: bool) -> (u32, u32) {
     }
     let frame = Frame { pos: IVec3::new(1, 64, 1), dir: 2, glow: false, item: None, rot: 0 };
     for lv in [&mut a, &mut b] {
-        lv.frames.push(frame);
+        lv.frames.push(frame.clone());
         lv.name_objects();
     }
     (a.frame_key(&frame), b.frame_key(&frame))

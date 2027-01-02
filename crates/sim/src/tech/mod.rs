@@ -58,8 +58,10 @@ pub mod storage;
 pub mod wire;
 pub mod workbench;
 
+use crate::shared::{Kind, Shared, Table};
 use serde::{Deserialize, Serialize};
-use std::sync::{LazyLock, RwLock};
+use std::hash::{Hash, Hasher};
+use std::sync::LazyLock;
 use world::BlockId;
 use world::blocks::reg;
 
@@ -398,32 +400,74 @@ pub enum ItemData {
     Joules(i64),
 }
 
-static DATA: RwLock<Vec<&'static ItemData>> = RwLock::new(Vec::new());
-
-/// 内容 → 编号；一样的只存一份。
-pub(crate) fn data_tag(d: &ItemData) -> u32 {
-    if let ItemData::Mek(c) = d
-        && (c.mek.received != 0 || c.mek.scale != 0.0)
-    {
-        // 这两样只对放着的机器有意义，不存档也不上网；留着的话，存了再读就叠不到一起
-        let mut c = c.clone();
-        c.mek.received = 0;
-        c.mek.scale = 0.0;
-        return data_tag(&ItemData::Mek(c));
+impl Kind for ItemData {
+    fn table() -> &'static Table<Self> {
+        static T: Table<ItemData> = Table::new();
+        &T
     }
-    let mut t = DATA.write().unwrap();
-    let i = t.iter().position(|x| *x == d).unwrap_or_else(|| {
-        t.push(Box::leak(Box::new(d.clone())));
-        t.len() - 1
-    });
-    i as u32 + 1
+
+    fn same(&self, o: &Self) -> bool {
+        self == o
+    }
+
+    fn feed(&self, h: &mut impl Hasher) {
+        std::mem::discriminant(self).hash(h);
+        match self {
+            Self::Joules(j) => j.hash(h),
+            Self::Stored { energy, sides } => (energy, sides).hash(h),
+            Self::Mek(c) => {
+                let m = &c.mek;
+                (m.energy, &m.cfg, m.rs, m.powered, m.powered_last, m.delay, m.active).hash(h);
+                // 浮点相等时散列也要相等，包括正负零。
+                let scale = if m.scale == 0.0 { 0 } else { m.scale.to_bits() };
+                (&m.n, m.received, scale, &m.transit).hash(h);
+                c.tanks.len().hash(h);
+                for t in &c.tanks {
+                    (t.fluid, t.amount).hash(h);
+                }
+            }
+            Self::Gen { tank, energy } => (tank.fluid, tank.amount, energy).hash(h),
+            Self::Fluid(t) => (t.fluid, t.amount).hash(h),
+            Self::Coresample { x, z, time, veins } => {
+                (x, z, time).hash(h);
+                let bits = |n: f64| if n == 0.0 { 0 } else { n.to_bits() };
+                for (name, n, a, b) in veins {
+                    (name, n, bits(*a), bits(*b)).hash(h);
+                }
+            }
+            _ => serde_json::to_string(self).unwrap_or_default().replace("-0.0", "0.0").hash(h),
+        }
+    }
 }
 
-pub(crate) fn item_data(tag: u32) -> Option<&'static ItemData> {
-    (tag as usize).checked_sub(1).and_then(|i| DATA.read().unwrap().get(i).copied())
+/// 共用的一份科技数据；默认是没有。
+#[derive(Clone, Default, PartialEq, Eq, Hash)]
+pub(crate) struct TechRef(Option<Shared<ItemData>>);
+
+impl TechRef {
+    pub const NONE: Self = Self(None);
+
+    pub fn new(mut d: ItemData) -> Self {
+        if let ItemData::Mek(c) = &mut d {
+            // 这两样只对放着的机器有意义，不存档也不上网；留着的话，存了再读就叠不到一起
+            c.mek.received = 0;
+            c.mek.scale = 0.0;
+        }
+        Self(Some(Shared::new(d)))
+    }
+
+    pub fn get(&self) -> Option<&ItemData> {
+        self.0.as_deref()
+    }
 }
 
-/// 这件物品的 tag 是 ItemData（线圈、电容）。
+impl std::fmt::Debug for TechRef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.get().fmt(f)
+    }
+}
+
+/// 这件物品带着 ItemData（线圈、电容）。
 pub fn has_data(name: &str) -> bool {
     wire::Wire::of_coil(name).is_some() || name.starts_with("capacitor_") || name == "blueprint" || name == "coresample" || name == "windmill" || name.starts_with("conveyor_") || name == "wooden_barrel" || name == "metal_barrel" || name == "sorter" || name == "fluid_sorter" || name == "logic_circuit" || name == "logic_unit" || name == "balloon" || name == "strip_curtain" || name == "survey_result" || name == "gas_generator" || name == "auto_lubricator" || name == "oil_can" || name == "projector" || name == "energy_tablet" || mek::kind_named(name).is_some()
 }
@@ -441,12 +485,71 @@ pub fn data_from_text(s: &str) -> Option<ItemData> {
     serde_json::from_str(s).ok()
 }
 
-/// 这份数据登记过没有，不登记它。测试查有没有白登记用。
+/// 有没有物品正拿着这份数据。测试用。
 pub fn is_data_registered(d: &ItemData) -> bool {
-    DATA.read().unwrap().iter().any(|x| *x == d)
+    ItemData::table().any(|x| x == d)
 }
 
 /// [`data_from_text`] 读不读得懂。
 pub fn data_readable(s: &str) -> bool {
     serde_json::from_str::<ItemData>(s).is_ok()
+}
+
+#[cfg(test)]
+mod mek_hash_regression {
+    use super::{ItemData, mek};
+    use crate::shared::Kind;
+    use std::collections::HashSet;
+    use std::hash::{DefaultHasher, Hasher};
+
+    fn carried(mek: mek::Mek) -> ItemData {
+        ItemData::Mek(Box::new(mek::storage::Carried { mek, tanks: Vec::new() }))
+    }
+
+    fn feed_hash(data: &ItemData) -> u64 {
+        let mut hasher = DefaultHasher::new();
+        Kind::feed(data, &mut hasher);
+        hasher.finish()
+    }
+
+    #[test]
+    fn equal_energy_hashes_vary_with_machine_counters() {
+        const CASES: usize = 256;
+        let hashes: HashSet<_> = (0..CASES)
+            .map(|n| feed_hash(&carried(mek::Mek { energy: 1000, n: vec![n as i64], ..Default::default() })))
+            .collect();
+
+        // 允许少量碰撞。漏掉机器计数时，这批样本只会得到一种散列。
+        assert!(hashes.len() >= CASES * 3 / 4, "{CASES} 种计数只得到 {} 种散列", hashes.len());
+    }
+
+    #[test]
+    fn equal_energy_hashes_vary_with_side_configuration() {
+        const CASES: usize = 1 << 6;
+        let hashes: HashSet<_> = (0..CASES)
+            .map(|mask| {
+                let sides = std::array::from_fn(|side| {
+                    if mask & (1 << side) == 0 { mek::dt::INPUT } else { mek::dt::OUTPUT }
+                });
+                let mut machine = mek::Mek { energy: 1000, ..Default::default() };
+                machine.cfg[mek::Trans::Item as usize] = Some(mek::Cfg { sides, eject: false });
+                feed_hash(&carried(machine))
+            })
+            .collect();
+
+        // 六个面的输入与输出各自变化，电量和机器计数保持相同。
+        assert!(hashes.len() >= CASES * 3 / 4, "{CASES} 种面配置只得到 {} 种散列", hashes.len());
+    }
+
+    #[test]
+    fn signed_zero_scale_preserves_equality_and_hash() {
+        let positive = 0.0_f32;
+        let negative = -0.0_f32;
+        assert_ne!(positive.to_bits(), negative.to_bits());
+
+        let positive = carried(mek::Mek { energy: 1000, scale: positive, ..Default::default() });
+        let negative = carried(mek::Mek { energy: 1000, scale: negative, ..Default::default() });
+        assert!(Kind::same(&positive, &negative), "正零和负零应视为相同的比例");
+        assert_eq!(feed_hash(&positive), feed_hash(&negative));
+    }
 }

@@ -1,6 +1,6 @@
 # 把 来源/模型 里的模型代码（Better Animal Models、Better Animals Plus）的零件和姿势原样写成文本，由模组自己搭（贴图直接放在模组的 assets/ 里）。
 # 顺便画出 Better Animals Plus 的刷怪蛋图。用法：python -I 导出.py
-# 农夫琐事2 的老鼠、麻雀、稻草人在 ..\农夫导出\模型.py。
+# 农夫琐事2 的老鼠、麻雀、稻草人在 mods/farmers_dislikes/tools/模型.py。
 import re, os, math
 from PIL import Image
 os.chdir(os.path.dirname(os.path.abspath(__file__)))

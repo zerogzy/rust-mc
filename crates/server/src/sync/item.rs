@@ -10,7 +10,6 @@ use protocol::game::entity::*;
 use protocol::game::types::{ITEM_STACK, ItemStack};
 use protocol::{ByteReader, CodecError, ConnectionHandle, FriendlyByteBuf, StreamCodec, Uuid};
 use sim::item::Stack;
-use sim::level::Level;
 use sim::mob::{PLAYER, Shot};
 use std::collections::HashMap;
 
@@ -30,8 +29,13 @@ pub const SHOT_MOTION: u8 = 0;
 pub const SHOT_FIRE: u8 = 1;
 pub const SHOT_COLOR: u8 = 2;
 
-pub(super) fn put_stack(s: &Stack, lv: &Level) -> DataValue {
-    DataValue { id: STACK, serializer: 0, value: stack::encode(&stack::write(s, lv)).into() }
+pub(super) fn put_stack(s: &Stack) -> DataValue {
+    item_value(STACK, 0, stack::encode(&stack::write(s)))
+}
+
+pub(super) fn item_value(id: u8, serializer: u32, value: Vec<u8>) -> DataValue {
+    let serializer = if value.len() > protocol::game::types::MAX_DATA { DataValue::LARGE_ITEM } else { serializer };
+    DataValue { id, serializer, value: value.into() }
 }
 
 /// 读出来的交给 `stack::read` 换成自己的物品堆。
@@ -48,7 +52,15 @@ fn put_int(id: u8, n: u32) -> DataValue {
 }
 
 pub fn read_int(v: &DataValue) -> Result<u32, CodecError> {
-    ByteReader::new(&v.value).read_var_int().map(|n| n as u32)
+    if v.serializer != 1 {
+        return Err(CodecError::new("整数的序列化编号不对"));
+    }
+    let mut i = ByteReader::new(&v.value);
+    let n = i.read_var_int()?;
+    if i.remaining() != 0 {
+        return Err(CodecError::new("整数后面有多余数据"));
+    }
+    Ok(n as u32)
 }
 
 struct Entry {
@@ -86,7 +98,7 @@ impl Seen {
         self.stamp = self.stamp.wrapping_add(1);
         let stamp = self.stamp;
         for d in scene.drops.iter().filter(|d| near.sees(interest::DROP, d.pos)) {
-            self.item(d, scene.lv, to, ticked, near);
+            self.item(d, to, ticked, near);
         }
         for s in scene.shots.iter().filter(|s| near.sees(interest::SHOT, s.pos)) {
             self.shot(s, to, near);
@@ -96,16 +108,22 @@ impl Seen {
         remove(gone, to);
     }
 
-    fn item(&mut self, d: &ItemEntity, lv: &Level, to: &ConnectionHandle, ticked: bool, near: &Interest) {
+    fn item(&mut self, d: &ItemEntity, to: &ConnectionHandle, ticked: bool, near: &Interest) {
         let id = wire(Class::Drop, d.id);
+        // 还没发的下次再建。已在视野里的保留上次发过的内容，避免误发移除。
         let mut changed = Vec::new();
         let (m, flies) = (d.motion(), near.flight().map(|f| f.drop(d)));
-        let e = self.drops.entry(id).or_insert_with(|| {
-            let _ = to.send(add(id, 0, d.pos.to_array(), d.on_ground as i32));
-            changed.extend([put_stack(&d.stack, lv), put_int(AGE, d.age)]);
-            changed.extend(flies.map(|_| flight::put(MOTION, &m)));
-            Entry { at: Track::new(d.pos, [0.0; 2], d.on_ground), told: Told::new(&m, flies.flatten()), stack: d.stack.clone(), age: d.age, halted: false, real_age: d.age.wrapping_sub(1), taken: false, stamp: 0 }
-        });
+        use std::collections::hash_map::Entry as Cell;
+        let e = match self.drops.entry(id) {
+            Cell::Occupied(e) => e.into_mut(),
+            Cell::Vacant(_) if to.queued_bytes() >= super::inventory::BUSY => return,
+            Cell::Vacant(e) => {
+                let _ = to.send(add(id, 0, d.pos.to_array(), d.on_ground as i32));
+                changed.extend([put_stack(&d.stack), put_int(AGE, d.age)]);
+                changed.extend(flies.map(|_| flight::put(MOTION, &m)));
+                e.insert(Entry { at: Track::new(d.pos, [0.0; 2], d.on_ground), told: Told::new(&m, flies.flatten()), stack: d.stack.clone(), age: d.age, halted: false, real_age: d.age.wrapping_sub(1), taken: false, stamp: 0 })
+            }
+        };
         e.stamp = self.stamp;
         if e.taken {
             return;
@@ -122,9 +140,9 @@ impl Seen {
             let _ = to.send(ClientboundTakeItemEntity { item_id: id, player_id: wire(Class::Player, PLAYER), amount: d.stack.count as i32 });
             return;
         }
-        if e.stack != d.stack {
+        if e.stack != d.stack && to.queued_bytes() < super::inventory::BUSY {
             e.stack = d.stack.clone();
-            changed.push(put_stack(&d.stack, lv));
+            changed.push(put_stack(&d.stack));
         }
         if ticked {
             let halted = e.real_age == d.age;
@@ -147,7 +165,7 @@ impl Seen {
         let id = wire(Class::Shot, s.id);
         let (m, flies) = (s.motion(), near.flight().map(|f| f.shot(s)));
         // 每刻都发位置的（单人的房主）不自己飞：箭的朝向、扎着没有跟着位置一起给
-        let (turn, stuck) = s.arrow.map_or(([0.0; 2], false), |a| ([a.y_rot, a.x_rot], a.in_ground));
+        let (turn, stuck) = s.arrow.as_ref().map_or(([0.0; 2], false), |a| ([a.y_rot, a.x_rot], a.in_ground));
         let (at, told, burning, color, stamp) = self.shots.entry(id).or_insert_with(|| {
             let mut p = add(id, SHOT, s.pos.to_array(), s.item as i32);
             if let Some(a) = &s.arrow {
@@ -159,12 +177,12 @@ impl Seen {
             }
             (Track::new(s.pos, turn, false), Told::new(&m, flies.flatten()), false, -1, 0)
         });
-        let fire = s.arrow.is_some_and(|a| a.fire > 0);
+        let fire = s.arrow.clone().is_some_and(|a| a.fire > 0);
         if *burning != fire {
             *burning = fire;
             let _ = to.send(ClientboundSetEntityData { id, packed_items: vec![put_int(SHOT_FIRE, fire as u32)] });
         }
-        let now = s.arrow.map_or(-1, |a| a.color);
+        let now = s.arrow.as_ref().map_or(-1, |a| a.color);
         if *color != now {
             *color = now;
             let _ = to.send(ClientboundSetEntityData { id, packed_items: vec![put_int(SHOT_COLOR, now as u32)] });

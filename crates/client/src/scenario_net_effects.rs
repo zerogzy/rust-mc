@@ -196,7 +196,7 @@ fn every(chest: IVec3, bell: IVec3) -> Vec<Show> {
         Show::Crash { wood: vec![(a, STONE), (b, STONE)], leaves: vec![(b, STONE)] },
         Show::Trail { pos: a, vel: b },
         Show::Firework { pos: a, vel: b, firework },
-        Show::Flushed { pos: a, stack: Stack { count: 5, damage: 6, tag: 7, title, comps, id: diamond } },
+        Show::Flushed { pos: a, stack: Stack { damage: 6, tag: 7, ..Stack::new(diamond, 5) }.with_title(title).with_comps(comps) },
         Show::Ext(Fx::Dust { pos: a, v: b, id: STONE, at }),
         Show::Ext(Fx::EndRod { pos: a, v: b }),
         Show::Ext(Fx::Destroy(at, STONE)),

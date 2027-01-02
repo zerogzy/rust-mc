@@ -152,7 +152,7 @@ impl Stage {
     fn act(&mut self, a: Action) {
         let before = self.c.game.ticks;
         let c = &mut self.c;
-        let p = server::action::write(&a, c.replica.inventory.state_id, &c.game.lv).unwrap_or_else(|| panic!("应有对应的包：{a:?}"));
+        let p = server::action::write(&a, c.replica.inventory.state_id).unwrap_or_else(|| panic!("应有对应的包：{a:?}"));
         c.replica.inventory.sent(&a);
         c.local.connection.handle().send_any(p).unwrap_or_else(|e| panic!("包应发得出去：{e:?}"));
         c.local.receive(&mut c.game, &mut self.w);
@@ -312,25 +312,21 @@ fn 死亡和重生以后是空的() {
 #[test]
 fn 写进影子() {
     let mut s = Stage::new();
-    // 先占掉一份，让下面的编号不是第一份
-    s.c.game.lv.pack(vec![st("dirt", 1)]);
-    let one = s.c.game.lv.pack(vec![st("diamond", 3), None, st("stone", 7)]);
-    let two = s.c.game.lv.pack(vec![None, st("coal", 9)]);
-    assert!(one > 1 && two != one, "前提：两份内容，编号都不是 1");
-    let boxed = |tag| Some(Stack { tag, ..st("shulker_box", 1).unwrap() });
-    s.c.game.inv.items[4] = boxed(one);
+    let (one, two) = (vec![st("diamond", 3), None, st("stone", 7)], vec![None, st("coal", 9)]);
+    let boxed = |items: &Vec<Slot>| Some(st("shulker_box", 1).unwrap().with_contents(items.clone()));
+    s.c.game.inv.items[4] = boxed(&one);
     s.c.game.inv.items[30] = st("stone", 12);
     s.c.game.inv.armor[2] = st("elytra", 1);
     s.c.game.inv.offhand = st("torch", 3);
     s.c.game.inv.selected = 4;
-    s.chest(&[(0, st("stone", 64)), (13, boxed(two)), (26, st("coal", 5))]);
+    s.chest(&[(0, st("stone", 64)), (13, boxed(&two)), (26, st("coal", 5))]);
     s.left(SlotRef::Box(26));
     assert_eq!(s.c.game.inv.carried, st("coal", 5), "前提：鼠标上有东西");
 
     let mut far = Game::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
     let mut nothing = Flat::default();
     let into = |s: &mut Stage, far: &mut Game, nothing: &mut Flat, when: &str| {
-        s.c.replica.inventory.shadow(far, &s.c.replica.items);
+        s.c.replica.inventory.shadow(far);
         same((&far.inv, &far.menu), (&s.c.game.inv, &s.c.game.menu), when);
         // 界面每帧重算格子：影子的世界里没有这个箱子
         assert!(far.lv.entities.is_empty(), "前提：影子的世界里没有箱子");
@@ -339,9 +335,8 @@ fn 写进影子() {
         same((&far.inv, &far.menu), (&s.c.game.inv, &s.c.game.menu), &format!("{when}，重算格子以后"));
     };
     into(&mut s, &mut far, &mut nothing, "写进影子");
-    for n in [one, two] {
-        let k = n as usize - 1;
-        assert_eq!(far.lv.packs[k], s.c.game.lv.packs[k], "潜影盒里的东西在同一个编号下");
+    for (s, want) in [(far.inv.items[4].clone(), one), (far.menu.get(&far.inv, SlotRef::Box(13)), two)] {
+        assert_eq!(s.expect("潜影盒在").contents(), want, "潜影盒里的东西");
     }
 
     // 之后只收变了的，再写一次还是一样
@@ -519,7 +514,7 @@ fn 铁砧改名每一刻相同() {
     s.left(SlotRef::Craft(0));
     assert_eq!(s.got(SlotRef::Result), None, "前提：没改名就没有结果");
     s.act(Action::RenameItem { name: "老伙计".into() });
-    let named = Some(Stack { title: Name::new("老伙计"), ..st("diamond_pickaxe", 1).unwrap() });
+    let named = Some(st("diamond_pickaxe", 1).unwrap().with_title(Name::new("老伙计")));
     assert_eq!(s.got(SlotRef::Result), named, "当场就有改了名的结果");
     s.tick("改名以后");
     s.left(SlotRef::Result);

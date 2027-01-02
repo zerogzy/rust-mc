@@ -207,7 +207,7 @@ fn unknown_potion_in_a_save_is_kept() {
         assert_eq!(components::save(&comps), tag(saved).to_string(), "写回去和读进来的一样");
         // 联机发的是同样的文字，对面用 try_load 读，读不懂会断开，所以留着的也要读得回来
         assert_eq!(components::try_load(saved, usize::MAX), Some(comps.clone()), "联机的入口也读得懂");
-        let s = Stack { comps, ..stack("rmc_test_a:flask", 1) };
+        let s = stack("rmc_test_a:flask", 1).with_comps(comps);
         let c = contents(&s);
         assert_eq!(c.potion, None, "当成没有药水");
         assert!(!c.has_effects(), "没有效果");
@@ -450,7 +450,7 @@ fn name_follows_contents_unless_renamed() {
         let plain = give(r#"rmc_test_a:flask[potion_contents="rmc_test_a:long_rush"]"#);
         assert_eq!(name(&plain).as_deref(), Some("item.rmc_test_a.flask.effect.rush"));
         // 铁砧改名写的是 `Stack::title`
-        let renamed = Stack { title: Name::new("快"), ..plain };
+        let renamed = plain.with_title(Name::new("快"));
         assert_eq!(name(&renamed).as_deref(), Some("快"));
         // 命令写的 custom_name 一样
         let named = give(r#"rmc_test_a:flask[potion_contents="rmc_test_a:long_rush",custom_name="快"]"#);

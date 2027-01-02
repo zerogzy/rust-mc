@@ -337,7 +337,7 @@ impl App {
             // 开着的方块容器里的东西
             "box": screen.filter(|s| s.menu.is_some()).map(|s| s.c.bag.iter().flatten().map(|s| s.name()).collect::<Vec<_>>()),
             // 手里的东西带的组件
-            "components": g.inv.selected_stack().map(|s| sim::components::save(&s.comps)),
+            "components": g.inv.selected_stack().map(|s| sim::components::save(s.comps())),
             // 服务器挪过人（传送、拉回）就变
             "teleport": self.camera.replica.position.last_teleport(),
             // 画面里活着的牛在哪
@@ -401,7 +401,7 @@ impl App {
             let gear = m.gear().map(|s| s.map(|s| s.name()));
             json!({ "id": m.id, "kind": m.kind.spec().name, "pos": m.pos.to_array(), "yaw": m.yaw, "head": m.head, "stride": m.stride, "health": m.health, "hurt": m.hurt, "death": m.death, "baby": m.baby(), "fire": m.on_fire(), "gear": gear, "angry": m.target != 0 })
         });
-        let shots = e.shots().iter().map(|s| json!({ "id": s.id, "pos": s.pos.to_array(), "stuck": s.arrow.map(|a| a.in_ground) }));
+        let shots = e.shots().iter().map(|s| json!({ "id": s.id, "pos": s.pos.to_array(), "stuck": s.arrow.clone().map(|a| a.in_ground) }));
         json!({ "tick": self.camera.game.ticks, "health": self.camera.game.player.vitals.health, "mobs": mobs.collect::<Vec<_>>(), "others": self.accept_others(), "shots": shots.collect::<Vec<_>>() })
     }
 

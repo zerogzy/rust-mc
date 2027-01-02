@@ -40,7 +40,7 @@ fn bow(p: &mut Play, ench: Ench, arrows: u8) {
 }
 
 fn arrows(p: &Play) -> Vec<Shot> {
-    p.g.mobs.shots.iter().filter(|s| s.arrow.is_some()).copied().collect()
+    p.g.mobs.shots.iter().filter(|s| s.arrow.is_some()).cloned().collect()
 }
 
 /// 拉 `held` 刻再松手，走到箭射出来那一刻。
@@ -69,13 +69,13 @@ fn cow(p: &mut Play) -> u32 {
 #[track_caller]
 fn hit(p: &mut Play, cow: u32) -> Shot {
     for _ in 0..20 {
-        let [s] = arrows(p)[..] else { panic!("前提：只有一支箭") };
+        let [s] = &arrows(p)[..] else { panic!("前提：只有一支箭") };
         let m = p.g.mobs.get_mut(cow).unwrap();
         (m.pos, m.vel, m.on_ground) = (COW, DVec3::ZERO, true);
         p.tick();
         if arrows(p).is_empty() {
             assert!(p.lost(cow) > 0.0, "前提：打中了牛");
-            return s;
+            return s.clone();
         }
     }
     panic!("20 刻没打中牛：{:?}", arrows(p));
@@ -103,7 +103,7 @@ fn 力量() {
         let id = cow(&mut p);
         shoot(&mut p, FULL - 1, DOWN);
         let s = hit(&mut p, id);
-        assert!(!s.arrow.unwrap().crit, "前提：不是暴击");
+        assert!(!s.arrow.clone().unwrap().crit, "前提：不是暴击");
         near(p.lost(id), plain(&s, base));
 
         // 拉满：暴击再加 0 到 伤害 / 2 + 1 点。没附魔的至多 7 + 4 = 11，力量 V 至少 14，分得开
@@ -111,7 +111,7 @@ fn 力量() {
         let id = cow(&mut p);
         shoot(&mut p, FULL, DOWN);
         let s = hit(&mut p, id);
-        assert!(s.arrow.unwrap().crit, "前提：是暴击");
+        assert!(s.arrow.clone().unwrap().crit, "前提：是暴击");
         let least = plain(&s, base);
         let most = least + (least as u32 / 2 + 1) as f32;
         assert!((least..=most).contains(&p.lost(id)), "{ench:?}：掉了 {}，应在 {least} 到 {most}", p.lost(id));
@@ -123,9 +123,9 @@ fn 力量() {
 fn 射出去以后换了手里的() {
     let mut p = Play::new();
     p.hold("bow", POWER);
-    let strong = p.g.inv.items[0];
+    let strong = p.g.inv.items[0].clone();
     p.hold("bow", NONE);
-    let weak = p.g.inv.items[0];
+    let weak = p.g.inv.items[0].clone();
     for (ench, then, base) in [(POWER, weak, 5.0), (POWER, None, 5.0), (NONE, strong, 2.0)] {
         bow(&mut p, ench, 1);
         let id = cow(&mut p);
@@ -240,8 +240,8 @@ fn 火矢点着末影人() {
         p.tick();
     }
     assert!(p.g.mobs.get(id).unwrap().fire > 80, "着火 5 秒");
-    let [s] = arrows(&p)[..] else { panic!("箭还在") };
-    assert!(s.arrow.unwrap().in_ground || s.vel.z > 0.0, "没有弹回来：{}", s.vel);
+    let [s] = &arrows(&p)[..] else { panic!("箭还在") };
+    assert!(s.arrow.clone().unwrap().in_ground || s.vel.z > 0.0, "没有弹回来：{}", s.vel);
 }
 
 // 审查 4.3 第 2 轮：箭停在碰着末影人的地方，下一刻接着飞；身后贴着的营火照样点着（`AbstractArrow.stepMoveAndHit`）
@@ -264,7 +264,7 @@ fn 末影人身后的营火() {
         p.tick();
     }
     assert!(p.g.mobs.get(id).unwrap().fire > 0, "前提：碰着了");
-    let s = arrows(&p)[0];
+    let s = arrows(&p)[0].clone();
     let a = s.arrow.unwrap();
     assert!(!a.in_ground && a.crit && s.vel.z > 2.0 && !lit(&p), "还没碰到营火：{} {}", s.pos, s.vel);
     // 躲开了的不在这里；没躲开的见下一个测试
@@ -354,7 +354,7 @@ fn 箭触发荆棘() {
     for _ in 0..40 {
         bow(&mut p, NONE, 1);
         let id = cow(&mut p);
-        p.g.mobs.get_mut(id).unwrap().set_item_slot(modapi::EquipmentSlot::Chest, chest);
+        p.g.mobs.get_mut(id).unwrap().set_item_slot(modapi::EquipmentSlot::Chest, chest.clone());
         shoot(&mut p, FULL, DOWN);
         p.g.player.vitals.health = 20.0;
         let s = hit(&mut p, id);
@@ -374,7 +374,7 @@ fn 箭触发荆棘() {
     for _ in 0..40 {
         bow(&mut p, NONE, 1);
         let id = cow(&mut p);
-        p.g.mobs.get_mut(id).unwrap().set_item_slot(modapi::EquipmentSlot::Chest, chest);
+        p.g.mobs.get_mut(id).unwrap().set_item_slot(modapi::EquipmentSlot::Chest, chest.clone());
         shoot(&mut p, FULL, DOWN);
         let me = &mut p.g.player;
         (me.vitals.health, me.vitals.cooldown, me.vitals.last_hurt, me.knock) = (20.0, 20, 10.0, DVec3::ZERO);
@@ -422,8 +422,8 @@ fn stick_and_step_on(p: &mut Play) {
     for _ in 0..15 {
         p.tick();
     }
-    let [s] = arrows(p)[..] else { panic!("前提：箭还在") };
-    assert!(s.arrow.unwrap().in_ground, "前提：扎在地上");
+    let [s] = &arrows(p)[..] else { panic!("前提：箭还在") };
+    assert!(s.arrow.clone().unwrap().in_ground, "前提：扎在地上");
     p.g.player.pos = DVec3::new(s.pos.x, 64.0, s.pos.z);
     for _ in 0..2 {
         p.tick();
@@ -443,12 +443,12 @@ fn 无限() {
     bow(&mut p, INFINITY, 1);
     shoot(&mut p, FULL, 40.0);
     assert_eq!(count(&p), 1, "射完还是 1 支");
-    assert_eq!(arrows(&p)[0].arrow.unwrap().pickup, Pickup::CreativeOnly);
+    assert_eq!(arrows(&p)[0].arrow.clone().unwrap().pickup, Pickup::CreativeOnly);
 
     bow(&mut p, INFINITY, 1);
     stick_and_step_on(&mut p);
     assert_eq!((arrows(&p).len(), count(&p)), (1, 1), "捡不起来，也不多");
-    assert_eq!(p.g.inv.items[0].expect("弓没了").damage, 1, "弓照样磨 1 点");
+    assert_eq!(p.g.inv.items[0].clone().expect("弓没了").damage, 1, "弓照样磨 1 点");
     p.g.player.set_mode(GameMode::Creative);
     for _ in 0..2 {
         p.tick();
@@ -462,11 +462,12 @@ fn 无限不省药箭() {
     let mut p = Play::new();
     let ammo = crate::potions::filled("tipped_arrow", "swiftness");
     bow(&mut p, INFINITY, 0);
-    p.g.inv.items[9] = Some(Stack { count: 2, ..ammo });
+    p.g.inv.items[9] = Some(Stack { count: 2, ..ammo.clone() });
     shoot(&mut p, FULL, 40.0);
-    assert_eq!(p.g.inv.items[9], Some(ammo), "少一支");
-    let a = arrows(&p)[0].arrow.unwrap();
-    assert_eq!((a.stack, a.pickup), (ammo, Pickup::Allowed));
+    assert_eq!(p.g.inv.items[9].as_ref(), Some(&ammo), "少一支");
+    let shots = arrows(&p);
+    let a = shots[0].arrow.as_ref().unwrap();
+    assert_eq!((&a.stack, a.pickup), (&ammo, Pickup::Allowed));
 }
 
 // player-bow / 附了魔的弓 / 无限（身上一支都没有时拉不开弓）：`BowItem.use` 只看有没有箭，不看附魔

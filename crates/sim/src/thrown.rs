@@ -11,7 +11,7 @@ use crate::player::Player;
 use crate::vitals::Effect;
 use glam::{DVec3, IVec3};
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Thrown {
     pub pos: DVec3,
     pub old: DVec3,
@@ -28,7 +28,7 @@ pub struct Thrown {
 }
 
 /// 砸到了什么。
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ThrownHit {
     /// 撞上的点。
     pub pos: DVec3,
@@ -136,6 +136,13 @@ impl Level {
 
     /// 玩家走了：编号会给下一个进来的人用，飞着的、留下的云、还没结算的都不再算他的。云记着他的 UUID，回来再认。
     pub fn forget(&mut self, who: u32) {
+        self.dead_orb_targets.retain(|p| p.id != who);
+        for o in &mut self.orbs {
+            if o.following == Some(who) {
+                o.following = None;
+            }
+        }
+        self.tnt.iter_mut().filter(|t| t.by == who).for_each(|t| t.by = 0);
         self.thrown.iter_mut().filter(|t| t.by == who).for_each(|t| t.by = 0);
         self.touched.iter_mut().filter(|t| t.by == who).for_each(|t| t.by = 0);
         for c in &mut self.clouds {

@@ -221,9 +221,9 @@ impl Game {
         if self.menu.id != 0 {
             self.close_container(w);
         }
-        let items = toolbox::contents(&self.lv.packs, &s);
+        let items = s.contents_sized(toolbox::SLOTS);
         let at = toolbox::hand(self.id);
-        self.lv.entities.insert(at, BlockEntity { items, title: s.title, ..Default::default() });
+        self.lv.entities.insert(at, BlockEntity { items, title: s.title().clone(), ..Default::default() });
         self.open_menu(Menu::Device(at), id, w);
         (self.menu.viewed, self.menu.hand, self.menu.held) = (false, slot, Some(self.inv.selected));
         true
@@ -234,7 +234,7 @@ impl Game {
     pub(crate) fn toolbox_there(&self) -> bool {
         let held = self.menu.hand.map_or(self.inv.offhand.clone(), |i| self.inv.items[i].clone()).filter(|s| s.name() == "toolbox");
         let open = self.lv.entities.get(&toolbox::hand(self.id));
-        held.zip(open).is_some_and(|(s, b)| toolbox::contents(&self.lv.packs, &s) == b.items)
+        held.zip(open).is_some_and(|(s, b)| s.contents_sized(toolbox::SLOTS) == b.items)
     }
 
     /// 容器和界面的动作。
@@ -434,20 +434,35 @@ impl Game {
                 Fx::Crafted(out, grid) => sim::commands::crafted(&mut self.lv, out.name(), &grid),
                 Fx::Do(d) => self.home_do(d, w),
                 Fx::Took(f, s) => f(&mut self.lv, &s),
+                Fx::Smelted(p) => self.award_smelted(p, w),
             }
         }
     }
 
+    /// 炉子记着的配方在玩家脚下给经验，并让玩家学会，然后清空（`AbstractFurnaceBlockEntity.awardUsedRecipesAndPopExperience`）。
+    fn award_smelted(&mut self, p: IVec3, w: &mut impl EditWorld) {
+        let Some(be) = self.lv.entities.get_mut(&p).filter(|b| !b.used.is_empty()) else { return };
+        let (used, items) = (std::mem::take(&mut be.used), be.items.clone());
+        let mut recipes = Vec::new();
+        for (id, n) in used {
+            // 没有这条配方了（模组拿掉了）
+            let Some(amount) = self.lv.smelt_xp(&id, n) else { continue };
+            self.lv.award(w, self.player.pos, amount);
+            recipes.push(sim::item::Name::new(&id));
+        }
+        sim::commands::smelted(&mut self.lv, recipes, &items);
+    }
+
     /// 手上工具箱界面里的东西写回物品（ComponentItemHandler 直接改物品的 GENERIC_ITEMS）。
     fn toolbox_writeback(&mut self, hand: Option<usize>) {
-        let items = self.lv.entities.get(&toolbox::hand(self.id)).map_or_else(Vec::new, |b| b.items.clone());
-        let tag = self.lv.pack(items);
+        let Some(mut items) = self.lv.entities.get(&toolbox::hand(self.id)).map(|b| b.items.clone()) else { return };
         let s = match hand {
             Some(i) => &mut self.inv.items[i],
             None => &mut self.inv.offhand,
         };
         if let Some(st) = s.as_mut().filter(|x| x.name() == "toolbox") {
-            st.tag = tag;
+            items.extend_from_slice(st.contents().get(toolbox::SLOTS..).unwrap_or_default());
+            st.set_contents(items);
         }
     }
 

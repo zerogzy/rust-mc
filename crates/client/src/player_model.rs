@@ -466,8 +466,8 @@ pub fn pose(p: &Player, pt: f32, attack: f32, arms: impl Into<Arms>, moves: bool
 pub fn build(verts: &mut crate::blockitem::Verts, p: &Player, pt: f32, cam_pos: glam::DVec3, show: Show, attack: f32, held: Option<sim::item::Stack>, gear: crate::curio::Gear, light: [f32; 2], cam_yaw: f32, moves: bool, mods: &crate::modworld::ModRender) -> [Mat4; 2] {
     let out = &mut verts.solid;
     let start = out.len();
-    let hands = [held, gear.offhand];
-    let arms = Arms { holding: hands.map(|s| s.is_some()), blocks: [0, 1].map(|k| p.holding == k as u8 + 1 && hands[k].is_some_and(|s| sim::blocking::raises(&s))), swing_off: gear.swing_off };
+    let hands = [held.clone(), gear.offhand.clone()];
+    let arms = Arms { holding: hands.clone().map(|s| s.is_some()), blocks: [0, 1].map(|k| p.holding == k as u8 + 1 && hands[k].clone().is_some_and(|s| sim::blocking::raises(&s))), swing_off: gear.swing_off };
     let pose = pose(p, pt, attack, arms, moves, mods);
     let Pose { root, sink, head, body, right_arm, left_arm, right_leg, left_leg } = pose;
     let at = (p.pos_at(pt as f64) - cam_pos).as_vec3();
@@ -496,7 +496,13 @@ pub fn build(verts: &mut crate::blockitem::Verts, p: &Player, pt: f32, cam_pos: 
     }
     gear.look.body.apply(&mut out[start..], 64.0);
     if gear.wings && show_body {
+        let first = out.len();
         crate::things::wings(out, &root, p, pt, light, gear.look.wings);
+        if gear.armor[2].as_ref().is_some_and(|s| s.name() == "elytra" && s.has_foil()) {
+            for v in &mut out[first..] {
+                v.info[2] |= 512;
+            }
+        }
     }
     let red = if p.vitals.hurt_time > 0 || !p.alive() { [1.0, 0.45, 0.45, 1.0] } else { [1.0; 4] };
     for v in &mut out[start..] {

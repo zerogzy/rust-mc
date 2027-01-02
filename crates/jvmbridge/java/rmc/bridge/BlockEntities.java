@@ -37,13 +37,15 @@ public final class BlockEntities {
 
     /** beRead 开头的编号，后面每格几个数。 */
     private static final int HEAD = 1;
-    private static final int PER_SLOT = 6;
+    private static final int PER_SLOT = 5;
 
     private static final class Entry {
         final BlockEntity be;
         final int number;
         /** 上一次和引擎对上时的格子，beRead 的原样。 */
         int[] seen;
+        /** seen 里的句柄。拿着它们，号码才一直有效。 */
+        ItemData[] data;
         boolean dirty;
         boolean touched;
 
@@ -115,11 +117,18 @@ public final class BlockEntities {
         boolean wrote = false;
         int n = slots(e.seen);
         for (int i = 0; i < n; i++) {
-            int[] now = be.rmcItem(i).rmcNumbers();
+            ItemStack stack = be.rmcItem(i);
+            int[] now = stack.rmcNumbers();
             int at = HEAD + i * PER_SLOT;
             if (!same(now, 0, e.seen, at)) {
                 System.arraycopy(now, 0, e.seen, at, PER_SLOT);
-                Native.beSlot(p.getX(), p.getY(), p.getZ(), i, now[0], now[1], now[2], now[3], now[4], now[5]);
+                Native.beSlot(p.getX(), p.getY(), p.getZ(), i, now[0], now[1], now[2], now[3], now[4]);
+                if (now[4] != 0 && e.data == null) {
+                    e.data = new ItemData[n];
+                }
+                if (e.data != null) {
+                    e.data[i] = stack.rmcItemData();
+                }
                 wrote = true;
             }
         }
@@ -159,11 +168,12 @@ public final class BlockEntities {
         for (Entry e : List.copyOf(this.touched)) {
             BlockPos p = e.be.getBlockPos();
             int[] now = Native.beRead(p.getX(), p.getY(), p.getZ());
+            if (now != null && now.length == 0) continue;
+            ItemData[] data = data(now, e);
             if (now == null || now[0] != e.number) {
                 drop(e);
-                this.touched.remove(e);
             } else {
-                read(e, now);
+                read(e, now, data);
             }
         }
     }
@@ -197,7 +207,13 @@ public final class BlockEntities {
             return e.be;
         }
         int[] now = Native.beRead(where.getX(), where.getY(), where.getZ());
+        // 空数组表示这次回调没有世界可读，只有 null 才表示确实没有方块实体。
+        if (now != null && now.length == 0) return null;
+        ItemData[] data = data(now, e);
         if (now == null) {
+            if (e != null) {
+                drop(e);
+            }
             return null;
         }
         if (e == null || e.number != now[0]) {
@@ -209,7 +225,7 @@ public final class BlockEntities {
                 return null;
             }
         }
-        read(e, now);
+        read(e, now, data);
         if (this.depth > 0) {
             e.touched = true;
             this.touched.add(e);
@@ -248,6 +264,8 @@ public final class BlockEntities {
         for (Entry e : List.copyOf(this.cache.values())) {
             BlockPos p = e.be.getBlockPos();
             int[] now = e.touched ? null : Native.beRead(p.getX(), p.getY(), p.getZ());
+            if (now != null && now.length == 0) continue;
+            data(now, e);
             if (!e.touched && (now == null || now[0] != e.number)) {
                 drop(e);
             }
@@ -255,13 +273,24 @@ public final class BlockEntities {
         this.limit = Math.max(4096, this.cache.size() * 2);
     }
 
+    void removed(BlockPos pos) {
+        Entry e = this.cache.get(pos);
+        if (e != null) {
+            drop(e);
+        }
+    }
+
     private void drop(Entry e) {
+        if (!this.cache.remove(e.be.getBlockPos(), e)) return;
+        if (e.touched) {
+            this.touched.remove(e);
+            e.touched = false;
+        }
         e.be.setRemoved();
-        this.cache.remove(e.be.getBlockPos(), e);
     }
 
     /** 引擎的格子抄进来。没变的那几格不动，模组手里拿着的 ItemStack 还是同一个。 */
-    private void read(Entry e, int[] now) {
+    private void read(Entry e, int[] now, ItemData[] data) {
         BlockPos p = e.be.getBlockPos();
         BlockState state = this.level().getBlockState(p);
         if (state != e.be.getBlockState()) {
@@ -271,11 +300,17 @@ public final class BlockEntities {
         for (int i = 0; i < n; i++) {
             int at = HEAD + i * PER_SLOT;
             if (e.seen == null || !same(now, at, e.seen, at)) {
-                e.be.rmcSetItem(i, ItemStack.rmcOf(now, at));
+                e.be.rmcSetItem(i, ItemStack.rmcOf(now, at, ItemData.at(data, i)));
             }
         }
         // 引擎的格子可能比 Java 的多（要凑成 9 的倍数），多出来的不管
         e.seen = java.util.Arrays.copyOf(now, HEAD + n * PER_SLOT);
+        e.data = data;
+    }
+
+    /** beRead 给的句柄马上收下；和 e 上一次的一样的不查表。 */
+    private static ItemData[] data(int[] now, Entry e) {
+        return now == null ? null : ItemData.all(now, HEAD + PER_SLOT - 1, PER_SLOT, e == null ? null : e.data);
     }
 
     private static int slots(int[] numbers) {
@@ -310,6 +345,7 @@ public final class BlockEntities {
         Entry e = this.cache.get(pos);
         if (e != null) {
             e.seen = null;
+            e.data = null;
         }
     }
 

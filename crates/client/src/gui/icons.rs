@@ -90,7 +90,7 @@ impl Icons {
         }
         look.tints.hash(&mut h);
         for (s, m) in &look.shown {
-            (s.id, s.tag, s.comps.clone(), m.to_cols_array().map(f32::to_bits)).hash(&mut h);
+            (s.id, s.tag, &s.data, m.to_cols_array().map(f32::to_bits)).hash(&mut h);
         }
         let s = s.clone();
         self.cached(h.finish() | 1 << 63, scale, atlas, &|me: &Self, n| match blockitem::paint_stack(&s, false, blockitem::At::Gui) {
@@ -117,10 +117,14 @@ impl Icons {
         self.cached(h.finish() | 1 << 63, scale, atlas, &|me: &Self, n| draw(me, n).unwrap_or_else(|| Canvas::new(n, n).px))
     }
 
-    /// 样子跟着 tag 走的物品（沉浸工程的岩芯样本）：由 tag 那一包定，包只增不改，按 (编号, tag) 存一格。
-    pub fn tagged(&mut self, id: BlockId, tag: u32, scale: u32, atlas: &mut Atlas) -> Rect {
-        let key = id as u64 | (tag as u64) << 16 | 1 << 62;
-        self.cached(key, scale, atlas, &|me: &Self, s| match blockitem::paint(id, tag, false) {
+    /// 样子跟着带的数据走的物品（沉浸工程的岩芯样本）：按 (编号, 数据的内容) 存一格。
+    pub fn by_data(&mut self, s: &Stack, scale: u32, atlas: &mut Atlas) -> Rect {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        (s.id, &s.data).hash(&mut h);
+        let key = h.finish() & !(1 << 63) | 1 << 62;
+        let stack = s.clone();
+        self.cached(key, scale, atlas, &|me: &Self, s| match blockitem::paint(&stack, false) {
             Some(p) => me.render_look(&p, s),
             None => Canvas::new(s, s).px,
         })
@@ -165,7 +169,7 @@ impl Icons {
     /// 把物品画进 s×s 的图。
     fn render(&self, id: BlockId, alt: u32, s: u32) -> Vec<u8> {
         let Some(look) = (if alt > 0 { visuals().alts.get(alt as usize - 1) } else { visuals().item(id) }) else { return Canvas::new(s, s).px };
-        self.render_look(&blockitem::Paint { look, colors: None, fluids: Vec::new(), shown: Vec::new(), spice: Vec::new(), own: Vec::new() }, s)
+        self.render_look(&blockitem::Paint { foil: 0, look, colors: None, fluids: Vec::new(), shown: Vec::new(), spice: Vec::new(), own: Vec::new() }, s)
     }
 
     fn render_look(&self, p: &blockitem::Paint, s: u32) -> Vec<u8> {
@@ -239,7 +243,7 @@ mod tests {
         let icons = Icons { layers: Arc::new(vec![vec![255; 16 * 16 * 4]]), ..Icons::default() };
         let pixel = |tint: u32| {
             let look = Box::leak(Box::new(ItemLook { flat: vec![(0, tint)], ..ItemLook::default() }));
-            let p = blockitem::Paint { look, colors: Some([0x33_EBFF, 0xFF_FFFF]), fluids: Vec::new(), shown: Vec::new(), spice: vec![0xFF_FFFF, 0xFF_FFFF, 0x12_3456], own: Vec::new() };
+            let p = blockitem::Paint { foil: 0, look, colors: Some([0x33_EBFF, 0xFF_FFFF]), fluids: Vec::new(), shown: Vec::new(), spice: vec![0xFF_FFFF, 0xFF_FFFF, 0x12_3456], own: Vec::new() };
             icons.render_look(&p, 16)[..4].to_vec()
         };
         assert_eq!(pixel(MAIN_MARK), [0x33, 0xEB, 0xFF, 255], "药水的颜色");

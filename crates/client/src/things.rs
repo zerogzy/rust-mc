@@ -1,7 +1,7 @@
 //! 用原版盒子模型画的小东西：鞘翅、盔甲架、拴绳和绳结、蜜蜂、鞍；还有展示框、地图。
 
 use gfx::EntityVertex;
-use glam::{DVec3, EulerRot, Mat4, Quat, Vec3};
+use glam::{DVec3, EulerRot, IVec3, Mat4, Quat, Vec3};
 use sim::level::Level;
 use sim::map::MarkKind;
 use sim::mob::{Kind, Mob, Tie, flag, leash};
@@ -33,6 +33,8 @@ pub fn textures() -> Vec<String> {
         "entity/equipment/wings/elytra",
         "entity/armorstand/armorstand",
         "entity/lead_knot/lead_knot",
+        "entity/experience/experience_orb",
+        "misc/shadow",
         "entity/equipment/pig_saddle/saddle",
         "entity/bee/bee",
         "entity/bee/bee_angry",
@@ -99,6 +101,105 @@ const MARKS: [&str; 40] = [
 const HAND_ONLY: [u32; 5] =
     [MarkKind::Player as u32, MarkKind::RedMarker as u32, MarkKind::BlueMarker as u32, MarkKind::PlayerOffMap as u32, MarkKind::PlayerOffLimits as u32];
 
+pub fn orb_icon(value: i32) -> usize {
+    [3, 7, 17, 37, 73, 149, 307, 617, 1237, 2477].partition_point(|&n| n <= value)
+}
+
+pub fn orb_color(age: f32) -> [u8; 4] {
+    let phase = age * 0.5;
+    let red = (phase.sin() + 1.0) * 0.5 * 255.0;
+    let blue = ((phase + std::f32::consts::TAU * 2.0 / 3.0).sin() + 1.0) * 0.1 * 255.0;
+    [red as u8, 255, blue as u8, 128]
+}
+
+/// 经验球和刚捡走的副本。颜色按客户端见到它以后过了几刻来算。
+pub fn orbs(
+    out: &mut Verts, game: &game::Game, replica: &crate::replica::Replica, copies: &[crate::fx::OrbCopy],
+    eye: crate::people::Eye, block: impl Fn(IVec3) -> world::BlockId, light: impl Fn(i32, i32, i32) -> (u8, u8),
+) {
+    if game.lv.orbs.is_empty() && copies.is_empty() {
+        return;
+    }
+    let Some(([array, layer], [w, h])) = sprite("entity/experience/experience_orb") else { return };
+    let shadow = sprite("misc/shadow");
+    let dark = game.lv.sky_darken();
+    let pt = eye.pt;
+    let mut emit = |o: &sim::orb::Orb, pos: DVec3| {
+        let at = (pos - eye.pos).as_vec3();
+        let dist = at.length_squared();
+        if dist >= (FAR * FAR) as f32 {
+            return;
+        }
+        if let Some((tex, size)) = shadow {
+            let power = (1.0 - dist / 256.0) * 0.75;
+            if power > 0.0 {
+                orb_shadow(&mut out.glass, pos, eye.pos, power, tex, size, dark, &block, &light);
+            }
+        }
+        let icon = orb_icon(o.value);
+        let (u, v) = ((icon % 4) as f32 * w * 0.25, (icon / 4) as f32 * h * 0.25);
+        let (r, b) = (u + w * 0.25, v + h * 0.25);
+        let uv = [[u, b], [r, b], [r, v], [u, v]];
+        let color = orb_color(o.age as f32 + pt).map(|c| c as f32 / 255.0);
+        let corners = [(-0.5, -0.25), (0.5, -0.25), (0.5, 0.75), (-0.5, 0.75)];
+        let p = corners.map(|(x, y)| at + Vec3::Y * 0.1 + eye.turn * Vec3::new(x, y, 0.0) * 0.3);
+        let cell = (pos + DVec3::Y * 0.425).floor().as_ivec3();
+        let (sky, lamp) = light(cell.x, cell.y, cell.z);
+        let lit = [sky as f32 / 15.0, (lamp + 7).min(15) as f32 / 15.0];
+        quad(&mut out.glass, p, uv, eye.turn * Vec3::Y, lit, color, [array, layer, 1, 0]);
+    };
+    for o in &game.lv.orbs {
+        // 同线程单人时世界里的是服务端的球，闪烁仍从副本出现时算起。
+        emit(replica.objects.orb(o.key).unwrap_or(o), o.old.lerp(o.pos, pt as f64));
+    }
+    for c in copies {
+        let player = if c.by == replica.own.id() {
+            &game.player
+        } else if let Some(person) = replica.entities.people.list().iter().find(|p| p.id == c.by) {
+            &person.player
+        } else {
+            continue;
+        };
+        let target = player.pos_at(pt as f64) + DVec3::Y * (player.eye_height_at(pt) as f64 / 2.0);
+        emit(&c.orb, c.pos(target, pt));
+    }
+}
+
+/// 26.3 EntityRenderer.extractShadowPiece。按格子裁剪，避免贴图数组在边沿重复采样。
+#[allow(clippy::too_many_arguments)]
+fn orb_shadow(
+    out: &mut Vec<EntityVertex>, pos: DVec3, cam: DVec3, power: f32, tex: [u32; 2], size: [f32; 2],
+    dark: u8, block: &impl Fn(IVec3) -> world::BlockId, light: &impl Fn(i32, i32, i32) -> (u8, u8),
+) {
+    const R: f64 = 0.15;
+    let depth = (power as f64 * 2.0 - 1.0).min(R);
+    let lo = (pos - DVec3::new(R, depth, R)).floor().as_ivec3();
+    let hi = (pos + DVec3::new(R, 0.0, R)).floor().as_ivec3();
+    for x in lo.x..=hi.x {
+        for z in lo.z..=hi.z {
+            for y in lo.y..=hi.y {
+                let below = block(IVec3::new(x, y - 1, z));
+                if !matches!(sim::collide::solid_boxes(below), [b] if *b == [0.0, 0.0, 0.0, 1.0, 1.0, 1.0]) {
+                    continue;
+                }
+                let (sky, lamp) = light(x, y, z);
+                let raw = sky.saturating_sub(dark).max(lamp);
+                if raw <= 3 {
+                    continue;
+                }
+                let l = raw as f32 / 15.0;
+                let alpha = (power - (pos.y - y as f64) as f32 * 0.5) * 0.5 * l / (4.0 - 3.0 * l);
+                let (x0, x1) = ((x as f64 - pos.x).max(-R), (x as f64 + 1.0 - pos.x).min(R));
+                let (z0, z1) = ((z as f64 - pos.z).max(-R), (z as f64 + 1.0 - pos.z).min(R));
+                let corners = [(x0, z0), (x0, z1), (x1, z1), (x1, z0)];
+                let uv = corners.map(|(x, z)| [(0.5 - x / (2.0 * R)) as f32 * size[0], (0.5 - z / (2.0 * R)) as f32 * size[1]]);
+                let p = corners.map(|(x, z)| (DVec3::new(pos.x + x, y as f64 + 0.001, pos.z + z) - cam).as_vec3());
+                quad(out, p, uv, Vec3::Y, [1.0; 2], [1.0, 1.0, 1.0, alpha.clamp(0.0, 1.0)], [tex[0], tex[1], 7, 0]);
+            }
+        }
+    }
+}
+
 /// 一张贴图在哪个数组第几层、占左上角多大。
 fn sprite(name: &str) -> Option<([u32; 2], [f32; 2])> {
     crate::entities::SPRITES.get()?.get(name).map(|s| (tex_info(s.0), s.1))
@@ -150,6 +251,10 @@ fn elytra(out: &mut Vec<EntityVertex>, root: &Mat4, r: Vec3, y: f32, light: [f32
     cubes(out, &(m * left.matrix()), &c, tex, light, [1.0; 4]);
     cubes(out, &(m * right.matrix() * mirror()), &c, tex, light, [1.0; 4]);
     if let Some(s) = own {
+        // 皮肤采样不需要数组层号，借这一项保留换到大图前的模型纹素坐标。
+        for v in &mut out[start..] {
+            v.info[1] = (v.uv[0] * 64.0).round() as u32 | (((v.uv[1] * 64.0).round() as u32) << 16);
+        }
         s.apply(&mut out[start..], 32.0);
     }
 }
@@ -503,7 +608,13 @@ impl Scene<'_> {
         part(root * PartPose { x: 1.9, y: 12.0, x_rot: -one, z_rot: -one, ..Default::default() }.matrix() * mirror(), cube(40.0, 16.0, [-1.0, 0.0, -1.0], [2.0, 11.0, 2.0], 0.0));
         part(root * PartPose { y: 12.0, y_rot: -s.yaw.to_radians(), ..Default::default() }.matrix(), cube(0.0, 32.0, [-6.0, 11.0, -6.0], [12.0, 1.0, 12.0], 0.0));
         if s.gear[CHEST].clone().is_some_and(|g| g.name() == "elytra") {
+            let first = all.len();
             elytra(all, &root, Vec3::new(0.261_799_4, 0.0, -0.261_799_4), 0.0, light, None);
+            if s.gear[CHEST].as_ref().is_some_and(sim::item::Stack::has_foil) {
+                for v in &mut all[first..] {
+                    v.info[2] |= 512;
+                }
+            }
         }
         let b = crate::outfit::stand_body(root);
         let model = crate::player_model::Pose::parts_to_humanoid(b.parts);

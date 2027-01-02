@@ -120,7 +120,7 @@ fn banner(color: &str, n: usize, count: u8) -> Stack {
 
 /// 叫"家"的白旗，两层：红色苦力怕、黑色边框。
 fn home() -> Stack {
-    Stack { title: Name::new("家"), ..banner("white", 2, 1) }
+    banner("white", 2, 1).with_title(Name::new("家"))
 }
 
 /// 名字和两层都和 [`home`] 一样，组件照原版的写法比。
@@ -343,7 +343,7 @@ pub fn save_edit_open(level: LevelData, blocks: &HashMap<[i32; 3], BlockId>, edi
     edit(&root.0.join("w"));
     let l = save::open(&root.0, "w").expect("打得开");
     let mut lv = Level::new(1);
-    l.world.as_ref().expect("应有 world.json").level.restore(&mut lv, &l.edits);
+    l.world.as_ref().expect("应有 world.json").overworld.level.restore(&mut lv, &l.edits);
     (lv, l.edits.clone())
 }
 

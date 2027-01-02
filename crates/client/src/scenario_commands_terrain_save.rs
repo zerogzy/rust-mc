@@ -9,7 +9,7 @@
 
 use crate::gui::menu::NewWorld;
 use crate::options::Options;
-use crate::save::{self, testkit::temp_root};
+use crate::save::{self, testkit::{overworld_dir, temp_root}};
 use crate::session::{self, Config, Info, Opened};
 use glam::IVec3;
 use std::fs;
@@ -91,15 +91,16 @@ impl Rig {
     fn close(&mut self) {
         let mut o = self.o.take().expect("世界没打开");
         session::close(&mut o.save, &mut o.streamer, &o.lod, &mut o.camera, Info { name: &o.name, seed: o.seed, bare: &o.bare });
-        assert!(self.file("world.json").is_file(), "前提：世界存下来了");
+        assert!(self.root.join(WORLD).join("world.json").is_file(), "前提：世界存下来了");
     }
 
     fn terrain(&self) -> &Terrain {
         &self.o.as_ref().expect("世界没打开").terrain
     }
 
+    /// 主世界目录里的文件。
     fn file(&self, name: &str) -> PathBuf {
-        self.root.join(WORLD).join(name)
+        overworld_dir(&self.root, WORLD).join(name)
     }
 
     /// 把 [`MIN`] 到 [`MAX`] 改成 [`TO`]。
@@ -199,8 +200,8 @@ fn jar_untouched_world_has_no_biome_file() {
     g.close();
     g.reopen();
     g.close();
-    let names: Vec<String> = fs::read_dir(g.root.join(WORLD)).expect("读世界目录").flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
-    assert!(names.iter().any(|n| n == "world.json"), "前提：看的是世界目录，实际 {names:?}");
+    let names: Vec<String> = fs::read_dir(overworld_dir(&g.root, WORLD)).expect("读主世界的目录").flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    assert!(names.iter().any(|n| n == "level.json"), "前提：看的是主世界的目录，实际 {names:?}");
     assert!(!names.iter().any(|n| n.starts_with("biomes.json")), "没改过群系，不该有 biomes.json，实际 {names:?}");
 }
 

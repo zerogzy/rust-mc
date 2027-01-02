@@ -42,7 +42,7 @@ const COLORS: [(&str, u32); 2] = [("main_color", wb::MAIN), ("accent_color", wb:
 
 fn custom(s: &Stack) -> Compound {
     match components::get(s, DATA) {
-        Some(components::Tag::Compound(c)) if !s.comps.is_empty() => c,
+        Some(components::Tag::Compound(c)) if !s.comps().is_empty() => c,
         _ => Compound::new(),
     }
 }
@@ -122,7 +122,7 @@ pub fn dye(grid: &[Slot], w: usize) -> Slot {
 // ---------------------------------------------------------------- 外观
 
 /// 画背包要知道的（原版 BackpackRenderInfo，同步给客户端的那份）：两边储罐装的什么（1 水 2 岩浆）、装了几成（0.1 一档）。
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Look {
     /// 有储罐升级：(液体, 几成)；液体 0 = 空罐。
     pub tanks: [Option<(u8, f32)>; 2],
@@ -257,7 +257,7 @@ impl Filter<Stack> {
             1 => origin(s.id) == origin(f.id),
             _ => s.id == f.id,
         };
-        same && (!self.durability || s.damage == f.damage) && (!self.components || (s.tag == f.tag && s.title == f.title))
+        same && (!self.durability || s.damage == f.damage) && (!self.components || (s.same_content(f) && s.title() == f.title()))
     }
 
     fn tag_match(&self, s: &Stack) -> bool {
@@ -600,7 +600,7 @@ impl Pack<Stack> {
 
     /// 记住的格子只放记住的那种（MemorySettingsCategory.matchesFilter）。
     pub fn slot_accepts(&self, slot: usize, s: &Stack) -> bool {
-        self.memorized(slot).is_none_or(|m| m.id == s.id && (!self.memory_nbt || m.tag == s.tag && m.title == s.title && m.damage == s.damage))
+        self.memorized(slot).is_none_or(|m| m.id == s.id && (!self.memory_nbt || m.same_content(s) && m.title() == s.title() && m.damage == s.damage))
     }
 
     /// BackpackInventoryHandler.isAllowed：背包里放背包要有递归升级，而且放进去的那个自己不能有递归升级。
@@ -1007,7 +1007,7 @@ impl Store {
 }
 
 /// 存进附件、消息里的一件物品；认不出来的读成空气，由 [`clean`] 清掉。
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Saved(pub Stack);
 
 impl Serialize for Saved {
@@ -1023,16 +1023,17 @@ impl<'de> Deserialize<'de> for Saved {
 }
 
 mod one_shown {
-    use super::{Saved, Stack};
+    use super::Stack;
+    use modapi::NetworkStack;
     use modapi::AIR;
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
     pub fn serialize<S: Serializer>(v: &Option<(Stack, u8, i8)>, s: S) -> Result<S::Ok, S::Error> {
-        v.clone().map(|(x, r, z)| (Saved(x), r, z)).serialize(s)
+        v.clone().map(|(x, r, z)| (NetworkStack(x), r, z)).serialize(s)
     }
 
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<(Stack, u8, i8)>, D::Error> {
-        let v = Option::<(Saved, u8, i8)>::deserialize(d)?;
+        let v = Option::<(NetworkStack, u8, i8)>::deserialize(d)?;
         Ok(v.filter(|v| v.0.0.id != AIR).map(|(x, r, z)| (x.0, r, z)))
     }
 }
@@ -1067,7 +1068,7 @@ impl<'de> Deserialize<'de> for Store {
 // ---------------------------------------------------------------- 存取（InventoryHandler + 升级的放入回调）
 
 /// 压缩配方：N×N 个同样的东西合成什么、合出来的能不能拆回 N² 个（RecipeHelper.getCompactingResult、CompactingShape.*_UNCRAFTABLE）。
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct Compact {
     out: Stack,
     n: u32,
@@ -1110,7 +1111,7 @@ impl Pack<Stack> {
 }
 
 /// 背包里一个生效的升级：在哪个背包（递归时可能是里面那个）、哪一格、卡、参数、设置编号。
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Active {
     pub pack: usize,
     pub slot: usize,
@@ -1521,10 +1522,10 @@ mod tests {
         use modapi::building::sim::item::Name;
         install();
         let c = Stack::named("copper_ingot", 1);
-        let b = with_colors(Stack { tag: 7, title: Name::new("二"), ..own("backpack").unwrap() }, [0xB02E26, 0x3C44AA]);
+        let b = with_colors(Stack { tag: 7, ..own("backpack").unwrap() }.with_title(Name::new("二")), [0xB02E26, 0x3C44AA]);
         let grid = [c.clone(), c.clone(), c.clone(), c.clone(), Some(b), c.clone(), c.clone(), c.clone(), c];
         let out = rules().craft(&grid, 3).unwrap();
-        assert_eq!((short(out.id), out.tag, out.title.clone(), colors(&out)), ("copper_backpack", 7, Name::new("二"), [0xB02E26, 0x3C44AA]));
+        assert_eq!((short(out.id), out.tag, out.title().clone(), colors(&out)), ("copper_backpack", 7, Name::new("二"), [0xB02E26, 0x3C44AA]));
         let s = Stack::named("string", 1);
         let l = Stack::named("leather", 1);
         let grid = [s.clone(), l.clone(), s.clone(), s.clone(), Stack::named("chest", 1), s, l.clone(), l.clone(), l];

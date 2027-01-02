@@ -48,7 +48,7 @@ pub fn on_item(s: &Stack, all: &Enchantments, slot: EquipmentSlot) -> Vec<Held> 
 
 /// `EnchantmentHelper.hasTag`：物品上有没有标签 `tag` 里的附魔。
 pub fn has_tag(s: &Stack, all: &Enchantments, tag: &str) -> bool {
-    !s.comps.is_empty() && read(s, ENCHANTMENTS).iter().any(|(id, _)| all.has_tag(tag, id))
+    !s.comps().is_empty() && read(s, ENCHANTMENTS).iter().any(|(id, _)| all.has_tag(tag, id))
 }
 
 /// 物品放在 `slot` 时起作用的附魔（`matchingSlot`）。
@@ -81,7 +81,7 @@ impl Worn {
         }
         (self.gear, self.all) = (gear, all.clone());
         let broke = std::mem::take(&mut self.broke);
-        let was = std::mem::replace(&mut self.list, worn(&gear, all));
+        let was = std::mem::replace(&mut self.list, worn(&self.gear, all));
         let key = |h: &Held| (Arc::as_ptr(&h.enchantment), h.level, h.slot);
         broke || !was.iter().map(key).eq(self.list.iter().map(key))
     }
@@ -91,7 +91,7 @@ impl Worn {
         if self.applied == *gear {
             return Default::default();
         }
-        crate::item_modifiers::changes(&std::mem::replace(&mut self.applied, *gear), gear)
+        crate::item_modifiers::changes(&std::mem::replace(&mut self.applied, gear.clone()), gear)
     }
 
     /// 六个装备格，按 [`EquipmentSlot::ALL`]。
@@ -110,7 +110,7 @@ impl Worn {
         let n = (damage / 4.0).max(1.0) as u16;
         let mut broken = 0;
         for k in slots {
-            if self.gear[k + 2].is_some_and(|s| wears_when_hurt(&s, cause)) && self.lose(k + 2, n, random) {
+            if self.gear[k + 2].as_ref().is_some_and(|s| wears_when_hurt(s, cause)) && self.lose(k + 2, n, random) {
                 broken += 1;
             }
         }
@@ -124,7 +124,7 @@ impl Worn {
 
     /// `gear` 第 `k` 件掉 `n` 点耐久，返回坏了没有。
     fn lose(&mut self, k: usize, n: u16, random: Random) -> bool {
-        let Some(s) = self.gear[k].filter(|s| s.durability() > 0) else { return false };
+        let Some(s) = self.gear[k].clone().filter(|s| s.durability() > 0) else { return false };
         let n = durability_change(&s, &self.all, random, n);
         self.pending[k] = Some((s.id, self.pending[k].map_or(0, |p| p.1).saturating_add(n)));
         self.gear[k] = s.wear(n);
@@ -141,9 +141,9 @@ impl Worn {
         let slots = [main, off].into_iter().chain(armor);
         for (pending, slot) in std::mem::take(&mut self.pending).into_iter().zip(slots) {
             if let Some((id, n)) = pending
-                && slot.is_some_and(|s| s.id == id)
+                && slot.as_ref().is_some_and(|s| s.id == id)
             {
-                *slot = slot.and_then(|s| s.wear(n));
+                *slot = slot.take().and_then(|s| s.wear(n));
             }
         }
     }
@@ -155,7 +155,8 @@ impl Worn {
 
     /// 玩家手里、身上的东西掉 `n` 点耐久（`ItemStack.hurtAndBreak`）。
     pub fn wear(&self, s: Stack, n: u16, random: Random) -> Slot {
-        s.wear(durability_change(&s, &self.all, random, n))
+        let n = durability_change(&s, &self.all, random, n);
+        s.wear(n)
     }
 }
 
@@ -284,6 +285,25 @@ pub fn after_protection(list: &[Held], this: Being, by: &Source, random: Random,
 pub fn ammo_use(weapon: &Stack, all: &Enchantments, ammo: &Stack, random: Random, n: u16) -> u16 {
     let of = |level| Scene { level, this: None, attacker: None, direct: None, is_direct: false, damage: None, tool: Some(ammo), active: None };
     on_item(weapon, all, EquipmentSlot::MainHand).iter().fold(n as f32, |v, h| h.enchantment.works.change(Value::AmmoUse, &of(h.level), random, v)) as u16
+}
+
+/// `EnchantmentHelper.modifyDurabilityToRepairFromXp`：`n` 点经验能修 `s` 几点耐久。
+pub fn repair_from_xp(s: &Stack, all: &Enchantments, random: Random, n: i32) -> i32 {
+    let of = |level| Scene { level, this: None, attacker: None, direct: None, is_direct: false, damage: None, tool: Some(s), active: None };
+    let v = on_item(s, all, EquipmentSlot::MainHand).iter().fold(n as f32, |v, h| h.enchantment.works.change(Value::RepairWithXp, &of(h.level), random, v));
+    (v as i32).max(0)
+}
+
+/// `EnchantmentHelper.processBlockExperience`：用 `s` 拆方块，给 `n` 点变成几点。
+pub fn block_experience(s: &Stack, all: &Enchantments, random: Random, n: i32) -> i32 {
+    let of = |level| Scene { level, this: None, attacker: None, direct: None, is_direct: false, damage: None, tool: Some(s), active: None };
+    on_item(s, all, EquipmentSlot::MainHand).iter().fold(n as f32, |v, h| h.enchantment.works.change(Value::BlockExperience, &of(h.level), random, v)) as i32
+}
+
+/// `EnchantmentHelper.processMobExperience`：`list` 是打死它的身上的，给 `n` 点变成几点。
+pub fn mob_experience(list: &[Held], killed: Being, random: Random, n: i32) -> i32 {
+    let of = |level| Scene { level, this: Some(killed), attacker: None, direct: None, is_direct: false, damage: None, tool: None, active: None };
+    list.iter().fold(n as f32, |v, h| h.enchantment.works.change(Value::MobExperience, &of(h.level), random, v)) as i32
 }
 
 /// `EnchantmentHelper.onProjectileSpawned`：刚射出去的箭着火几刻。

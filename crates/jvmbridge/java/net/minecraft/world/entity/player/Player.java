@@ -214,7 +214,8 @@ public abstract class Player extends LivingEntity implements ContainerUser {
         if (itemStack.isEmpty()) {
             Native.setHeld(hand.ordinal(), -1, 0, 0, 0);
         } else {
-            Native.setHeld(hand.ordinal(), Ids.id(itemStack.getItem()), itemStack.getCount(), itemStack.getDamageValue(), itemStack.rmcComps());
+            Native.setHeld(hand.ordinal(), Ids.id(itemStack.getItem()), itemStack.getCount(), itemStack.getDamageValue(), itemStack.rmcData());
+            java.lang.ref.Reference.reachabilityFence(itemStack);
         }
     }
 

@@ -62,7 +62,7 @@ impl Play {
         let mut g = Game::new(FEET, GameMode::Survival);
         g.player.on_ground = true;
         g.spawned = true;
-        (g.inv.items, g.inv.armor, g.inv.offhand) = ([None; 36], [None; 4], None);
+        (g.inv.items, g.inv.armor, g.inv.offhand) = ([const { None }; 36], [const { None }; 4], None);
         g.time.speed = 1.0;
         g.time.paused = false;
         assert!(g.lv.game_rules.set(Rule::SPAWN_MOBS, 0));
@@ -118,7 +118,7 @@ impl Play {
     }
 
     fn worn_out(&self) -> u16 {
-        self.g.inv.items[0].expect("手里的东西没了").damage
+        self.g.inv.items[0].clone().expect("手里的东西没了").damage
     }
 
     /// 狼打玩家一下（原始伤害 `damage`），经世界的一刻结算，得到掉了几点血。
@@ -224,7 +224,7 @@ fn 战利品表写的攻击伤害() {
         "loot replace entity @s weapon.mainhand loot {pools:[{rolls:1,entries:[{type:\"item\",name:\"stick\",modifier:\
          {type:\"set_attributes\",modifiers:[{id:\"t:a\",attribute:\"attack_damage\",amount:9,operation:\"add_value\",slot:\"mainhand\"}]}}]}]}",
     );
-    assert_eq!(p.g.inv.items[0].map(|s| s.name()), Some("stick"), "前提：拿着木棍");
+    assert_eq!(p.g.inv.items[0].as_ref().map(|s| s.name()), Some("stick"), "前提：拿着木棍");
     assert_eq!(p.hit(), 10.0);
     p.g.inv.items[0] = Stack::named("stick", 1);
     assert_eq!(p.hit(), 1.0, "换成普通的木棍");
@@ -479,7 +479,7 @@ fn 挨打掉盔甲的耐久() {
     }
     // 走一刻，身上穿的算进去
     p.tick();
-    let worn = |p: &Play| p.g.inv.armor.map(|s| s.map(|s| (s.name(), s.durability(), s.damage)));
+    let worn = |p: &Play| p.g.inv.armor.clone().map(|s| s.map(|s| (s.name(), s.durability(), s.damage)));
     assert_eq!(worn(&p), [Some(("iron_sword", 250, 0)); 4], "前提：四格都穿着有耐久的");
     assert_eq!(p.bitten(8.0), 8.0, "前提：挨了 8 点");
     p.tick();
@@ -510,7 +510,7 @@ fn 铁砧砸头盔() {
         assert!(p.g.player.hurt(Cause::Anvil, 8.0));
         assert_eq!(p.g.player.vitals.health, 20.0 - lost, "戴头盔：{helmet}");
         p.tick();
-        let a = p.g.inv.armor;
-        assert_eq!([a[2], a[3]].map(|s| s.map(|s| s.damage)), worn, "戴头盔：{helmet}");
+        let a = p.g.inv.armor.clone();
+        assert_eq!([a[2].clone(), a[3].clone()].map(|s| s.map(|s| s.damage)), worn, "戴头盔：{helmet}");
     }
 }

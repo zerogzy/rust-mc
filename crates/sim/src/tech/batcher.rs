@@ -90,7 +90,7 @@ impl Edits<'_> {
             let b = self.batcher_slot(p, N + i);
             let max = 64.min(crate::item::max_stack(cur.id));
             let have = match b {
-                Some(b) if b.id == cur.id && b.tag == cur.tag => b.count,
+                Some(b) if b.id == cur.id && b.same_content(&cur) => b.count,
                 Some(_) => continue,
                 None => 0,
             };

@@ -43,7 +43,7 @@ pub fn is_map(s: &Stack) -> bool {
 }
 
 /// 加在图上的一面旗帜（`MapBanner`）。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MapBanner {
     pub pos: IVec3,
     /// `DyeColor` 的编号。

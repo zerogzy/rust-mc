@@ -104,11 +104,11 @@ fn sort(v: &EntityVertex, translucent: bool) -> Option<(Geometry, Skin, bool)> {
         _ => Skin::Atlas,
     };
     let pick = |a, b| if translucent { b } else { a };
-    let g = match (v.info[3], v.info[2]) {
+    let g = match (v.info[3], v.info[2] & 255) {
         (1, _) => pick(Hand, HandWater),
         // 投影仪的投影要盖在最前面，光影包里没有对应的程序
         (2.., _) => return None,
-        (_, 2 | 6) => pick(Particles, ParticlesTranslucent),
+        (_, 2 | 6 | 7) => pick(Particles, ParticlesTranslucent),
         (_, 5) => Weather,
         (_, 3) => pick(Block, BlockTranslucent),
         _ => pick(Entities, EntitiesTranslucent),
@@ -274,7 +274,7 @@ impl Entities {
         // 粒子、雨雪不投影子；别处另给的（自己的身体）只进阴影
         let solid = input.entities.iter().any(|v| v.info[3] == 0);
         if solid {
-            let own: Vec<_> = input.entities.chunks_exact(3).filter(|t| t[0].info[3] == 0 && !matches!(t[0].info[2], 2 | 5 | 6)).flatten().copied().collect();
+            let own: Vec<_> = input.entities.chunks_exact(3).filter(|t| t[0].info[3] == 0 && !matches!(t[0].info[2] & 255, 2 | 5 | 6)).flatten().copied().collect();
             convert(&own, false, &atlas.header, view, &mut casters);
         }
         convert(&input.shadow_entities, false, &atlas.header, view, &mut casters);

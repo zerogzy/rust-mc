@@ -25,6 +25,7 @@ mod enchantment_wear_jar;
 mod enchantments;
 mod enchantments_jar;
 mod enderman;
+mod experience_orbs;
 mod exploration_maps;
 mod exploration_maps_jar;
 mod jar_coded_structures;

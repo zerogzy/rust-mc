@@ -1201,17 +1201,16 @@ impl Edits<'_> {
         }
         // 生存模式：采集判断和掉落列表用记下的状态，在移除之前算（读到的方块实体是这一格现在的）
         let survival = !who.creative();
-        let list = if survival && can_harvest(who.held.clone(), id) { self.drops(p, id, who.held.clone()) } else { Vec::new() };
+        let (mut list, mut xp) = if survival && can_harvest(who.held.clone(), id) { (self.drops(p, id, who.held.clone()), self.block_xp(p, id, &who.held)) } else { (Vec::new(), 0) };
         let block_entity = self.extra_at(p);
         let keep = std::mem::replace(&mut self.set_flags, crate::behavior::UPDATE_ALL);
         self.set(p, left);
         self.set_flags = keep;
         if survival {
-            let mut list = list;
             if self.lv.hooks.has::<crate::hooks::BlockDrops>() {
-                let mut ev = crate::hooks::BlockDrops { pos: p, state: id, drops: list, actor: Some(who), block_entity };
+                let mut ev = crate::hooks::BlockDrops { pos: p, state: id, drops: list, xp, actor: Some(who), block_entity };
                 self.fire::<crate::hooks::BlockDrops>(&mut ev);
-                list = ev.drops;
+                (list, xp) = (ev.drops, ev.xp);
             }
             // Block.popResource：规则 `block_drops` 关着时不掉
             if self.lv.game_rules.on(crate::gamerules::Rule::BLOCK_DROPS) {
@@ -1219,7 +1218,8 @@ impl Edits<'_> {
                     self.pop(p, stack);
                 }
             }
-            self.empty_hive(p, id, who.held);
+            self.empty_hive(p, id, &who.held);
+            self.pop_xp(p, xp);
         }
         self.fire::<crate::hooks::BlockBroken>(&mut crate::hooks::BlockBroken { pos: p, state: id, actor: Some(who) });
         self.flush();
@@ -1227,11 +1227,11 @@ impl Edits<'_> {
 
     /// `BeehiveBlock.playerDestroy`：生存模式挖掉了 `p` 的蜂巢（别的方块不管）。精准采集的带着蜜蜂搬走，不放它们出来，
     /// 附近的也不生气；别的工具当场全放出来，不等生物那边查到蜂巢没了，不然紧接着放回一个会把它们盖掉。
-    fn empty_hive(&mut self, p: IVec3, id: BlockId, tool: Slot) {
+    fn empty_hive(&mut self, p: IVec3, id: BlockId, tool: &Slot) {
         if kind(id) != Kind::Beehive {
             return;
         }
-        if !tool.is_some_and(|t| crate::enchantment_helper::has_tag(&t, &self.lv.enchantments, "minecraft:prevents_bee_spawns_when_mining")) {
+        if !tool.as_ref().is_some_and(|t| crate::enchantment_helper::has_tag(t, &self.lv.enchantments, "minecraft:prevents_bee_spawns_when_mining")) {
             self.lv.events.push(crate::level::Event::Rouse { pos: p });
         } else if let Some(i) = self.lv.hives.iter().position(|h| h.0 == p) {
             self.lv.hives.swap_remove(i);
@@ -1279,9 +1279,9 @@ impl Edits<'_> {
                 self.lv.events.push(crate::level::Event::Broke { pos: p, id });
                 self.set(p, with(id, "eggs", &(num(id, "eggs") - 1).to_string()));
             } else {
-                self.destroy_by(p, id, tool, harvest || full, who);
+                self.destroy_by(p, id, tool.clone(), harvest || full, who);
                 if !creative {
-                    self.empty_hive(p, id, tool);
+                    self.empty_hive(p, id, &tool);
                 }
                 // IceBlock.playerDestroy：只有服务端做，客户端预测时先是空气
                 if !creative && !self.lv.client_side && crate::level::is_ice(id) && !tool.is_some_and(|t| crate::enchantment_helper::has_tag(&t, &self.lv.enchantments, "minecraft:prevents_ice_melting")) && {

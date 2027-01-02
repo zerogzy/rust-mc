@@ -2,7 +2,6 @@
 //! 画法拿到的仍是 [`Player`] 和 [`Inventory`]，画面用不到的字段是默认值。
 
 use super::entity::{Beat, Body};
-use super::items::Items as Stacks;
 use crate::hand::Swing;
 use game::inventory::Inventory;
 use protocol::game::entity::{ClientboundAddEntity, ClientboundSyncAttachments, DataValue};
@@ -80,12 +79,12 @@ impl People {
         }
     }
 
-    pub(super) fn data(&mut self, id: u32, v: &DataValue, stacks: &mut Stacks) -> Result<(), CodecError> {
+    pub(super) fn data(&mut self, id: u32, v: &DataValue) -> Result<(), CodecError> {
         let Some(p) = self.get(id) else { return Ok(()) };
         match read(v)? {
             Value::Item(k, n) => p.items[k] = n,
             Value::Worn(k, s) => {
-                let s = s.map(|s| stacks.read(&s)).transpose()?.flatten();
+                let s = s.map(|s| server::stack::read(&s)).transpose()?.flatten();
                 wear(&mut p.inv, k, s);
             }
         }
@@ -103,7 +102,7 @@ impl People {
             if std::mem::take(&mut b.fresh) {
                 p.player.place(&p.items, b.pos, turn, b.on_ground);
             } else if ticked {
-                p.player.mark_guarding(p.inv.selected_stack(), p.inv.offhand);
+                p.player.mark_guarding(p.inv.selected_stack(), p.inv.offhand.clone());
                 p.player.follow_shown(&p.items, b.pos, turn, b.on_ground);
             }
             if ticked {

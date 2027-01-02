@@ -35,6 +35,8 @@ pub struct Lit {
 #[derive(Default)]
 struct State {
     pending: bool,
+    job: u64,
+    started: u64,
     lit: bool,
     /// 最近一次影响这一列光照（自己或周围 8 列被改）的改动序号；在途任务比它旧就作废重来。
     dirty: u64,
@@ -55,6 +57,8 @@ pub fn level(h: LevelHeight, light: Option<&ColumnLight>, x: i32, y: i32, z: i32
 }
 
 pub struct Lights {
+    skylight: bool,
+    reserved: Vec<(i32, i32)>,
     height: LevelHeight,
     /// 每个中心一个窗口，叠着的只算一次。
     centers: Vec<(i32, i32)>,
@@ -78,8 +82,12 @@ pub struct Lights {
 }
 
 fn neighborhood(src: &impl Columns, (x, z): (i32, i32)) -> Option<Neighborhood> {
-    let row = |dz: i32| Some([src.column(x - 1, z + dz)?, src.column(x, z + dz)?, src.column(x + 1, z + dz)?]);
-    Some(Neighborhood([row(-1)?, row(0)?, row(1)?]))
+    let center = src.column(x, z)?;
+    let reserved = src.reserved_center((x, z));
+    let height = center.height;
+    let neighbor = |x, z| src.light_neighbor(x, z).or_else(|| reserved.then(|| Arc::new(crate::Column::with_height(height))));
+    let row = |z| Some([neighbor(x - 1, z)?, neighbor(x, z)?, neighbor(x + 1, z)?]);
+    Some(Neighborhood([row(z - 1)?, [neighbor(x - 1, z)?, center, neighbor(x + 1, z)?], row(z + 1)?]))
 }
 
 /// 自己和周围 8 列。
@@ -93,7 +101,19 @@ impl Lights {
         let h = LIGHT_WINDOW / 2;
         let mut window: Vec<(i32, i32)> = (-h..h).flat_map(|z| (-h..h).map(move |x| (x, z))).collect();
         window.sort_by_key(|&(x, z)| x * x + z * z);
-        Self { height, centers: Vec::new(), cols: Default::default(), window, inflight: 0, limit: pools.fast_threads * 12, tx, rx: Mutex::new(rx), pools, out: Vec::new(), relighting: false, given: false, computed: 0 }
+        Self { height, skylight: true, reserved: Vec::new(), centers: Vec::new(), cols: Default::default(), window, inflight: 0, limit: pools.fast_threads * 12, tx, rx: Mutex::new(rx), pools, out: Vec::new(), relighting: false, given: false, computed: 0 }
+    }
+
+    pub fn with_skylight(mut self, skylight: bool) -> Self {
+        self.skylight = skylight;
+        self
+    }
+
+    /// 没有玩家的维度只算票所在的列。中心按坐标排序，用二分查找。
+    pub(crate) fn for_tickets(height: LevelHeight, pools: Arc<jobs::Pools>) -> Self {
+        let mut lights = Self::new(height, pools);
+        lights.window = vec![(0, 0)];
+        lights
     }
 
     /// 改过方块以后重算的还没都回来。
@@ -110,11 +130,46 @@ impl Lights {
 
     /// 在哪一个窗口里。
     fn near(&self, k: (i32, i32)) -> bool {
-        self.centers.iter().any(|&c| in_light_window(c, k))
+        if self.window.len() == 1 {
+            return self.centers.binary_search(&k).is_ok();
+        }
+        self.reserved.binary_search(&k).is_ok() || self.centers.iter().any(|&c| in_light_window(c, k))
     }
 
     /// 数据那一半发生了一件事。`src` 是改完以后的数据。
     pub fn apply(&mut self, change: &Change, src: &impl Columns) {
+        if self.window.len() == 1 {
+            // 没有视距窗口，未加载邻列不留记录。第一次加载时总会按最新邻域算。
+            let mut invalidate = |key| {
+                for k in ring(key) {
+                    if let Some(s) = self.cols.get_mut(&k) {
+                        s.lit = false;
+                    }
+                }
+            };
+            match change {
+                Change::Load(key, _) => invalidate(*key),
+                Change::Unload(key) => {
+                    invalidate(*key);
+                    self.cols.remove(key);
+                }
+                Change::Blocks { relight, .. } => {
+                    for [x, _, z] in relight {
+                        invalidate((x >> 4, z >> 4));
+                    }
+                }
+            }
+            return;
+        }
+        // 划区边缘之前可能借了空邻列。普通邻列换入换出后用新的邻域重算。
+        if !self.reserved.is_empty() && let Change::Load(key, _) | Change::Unload(key) = change {
+            for k in ring(*key) {
+                if self.reserved.binary_search(&k).is_ok() && let Some(s) = self.cols.get_mut(&k) {
+                    s.lit = false;
+                    s.pending = false;
+                }
+            }
+        }
         match change {
             // 这一列之前要是被旁边的改动标过，留着那个序号
             Change::Load(..) => {}
@@ -161,12 +216,44 @@ impl Lights {
         self.update_all(&[center], src);
     }
 
+    /// 模拟要读这一刻的亮度。和地形一样按批并行，整批收齐才开始模拟。
+    fn light_tickets(&mut self, centers: &[(i32, i32)], src: &impl Columns) {
+        centers.clone_into(&mut self.centers);
+        for batch in centers.chunks(self.limit.max(1)) {
+            let mut jobs = Vec::new();
+            for &key in batch {
+                if !self.cols.get(&key).is_some_and(|s| s.lit) && let Some(n) = neighborhood(src, key) {
+                    jobs.push((key, n, None));
+                }
+            }
+            if jobs.is_empty() {
+                continue;
+            }
+            let sky = self.skylight;
+            self.pools.fast.scope(|scope| {
+                for (_, n, result) in &mut jobs {
+                    scope.spawn(move |_| *result = Some(Arc::new(crate::light::dimension_light(n, sky))));
+                }
+            });
+            self.computed += jobs.len() as u64;
+            for (key, _, light) in jobs {
+                let state = self.cols.entry(key).or_default();
+                state.light = light;
+                state.lit = true;
+            }
+        }
+    }
+
     /// 同 [`Self::update`]，几个玩家各在一处（专用服务器）。
     pub fn update_all(&mut self, centers: &[(i32, i32)], src: &impl Columns) {
         if self.given {
             centers.clone_into(&mut self.centers);
             return;
         }
+        if self.window.len() == 1 {
+            return self.light_tickets(centers, src);
+        }
+        self.reserved = src.reserved_tickets();
         if centers != self.centers {
             let old = std::mem::replace(&mut self.centers, centers.to_vec());
             // 离开窗口的列以后回来要重算；只被标过、没有数据也没有结果的不留。只看走开的中心原来的窗口：
@@ -187,15 +274,15 @@ impl Lights {
         }
         // 换下来的、作废的：一份一两百 KB，放到池里去释放，不让主线程等堆的锁（openspec 变更 crowd-tick）
         let mut stale = Vec::new();
-        while let Ok((x, z, rev, light)) = self.rx.get_mut().expect("只有一条线程收").try_recv() {
+        while let Ok((x, z, job, light)) = self.rx.get_mut().expect("只有一条线程收").try_recv() {
             self.inflight -= 1;
             let near = self.near((x, z));
             let Some(s) = self.cols.get_mut(&(x, z)) else { continue };
-            if !s.pending {
+            if !s.pending || s.job != job {
                 continue;
             }
             s.pending = false;
-            if rev < s.dirty {
+            if s.started < s.dirty {
                 s.lit = false; // 算的时候方块被改了：重算
                 stale.push(Arc::new(light));
                 continue;
@@ -209,6 +296,16 @@ impl Lights {
         }
         if !stale.is_empty() {
             self.pools.fast.spawn(move || drop(stale));
+        }
+        // 远处保留区只给有票的列算，不为它开一整片玩家窗口。
+        for i in 0..self.reserved.len() {
+            if self.inflight >= self.limit {
+                break;
+            }
+            let key = self.reserved[i];
+            if !self.cols.get(&key).is_some_and(|s| s.lit || s.pending) {
+                self.spawn(key, src);
+            }
         }
         // 几个中心轮着来，都先算近的
         if self.inflight < self.limit {
@@ -243,18 +340,22 @@ impl Lights {
         let Some(n) = neighborhood(src, key) else { return };
         let s = self.cols.entry(key).or_default();
         s.pending = true;
-        let rev = s.dirty;
+        s.started = s.dirty;
         self.inflight += 1;
         self.computed += 1;
+        s.job = self.computed;
+        let job = s.job;
         let tx = self.tx.clone();
+        let sky = self.skylight;
         self.pools.fast.spawn(move || {
-            let _ = tx.send((key.0, key.1, rev, crate::light::light_column(&n)));
+            let _ = tx.send((key.0, key.1, job, crate::light::dimension_light(&n, sky)));
         });
     }
 
     /// 某格的 (天空光, 方块光) 等级。光照窗口外 / 没算好：当露天 (15, 0)；不透明方块里面是 (0, 0)。
     pub fn light_at(&self, x: i32, y: i32, z: i32) -> (u8, u8) {
-        level(self.height, self.cols.get(&(x >> 4, z >> 4)).and_then(|s| s.light.as_deref()), x, y, z)
+        let (sky, block) = level(self.height, self.cols.get(&(x >> 4, z >> 4)).and_then(|s| s.light.as_deref()), x, y, z);
+        (if self.skylight { sky } else { 0 }, block)
     }
 
     /// 这一列算好、没过期的光照，交给网格用。

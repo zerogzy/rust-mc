@@ -29,21 +29,39 @@ pub trait CustomPacketPayload: Any + Send + Sync {
     const ID: &'static str;
 }
 
+/// NeoForge SplitPacketPayload。状态字节和本片的数据在线上合成一个字节数组。
+pub struct SplitPacketPayload {
+    pub state: u8,
+    pub data: net::Bytes,
+}
+
+impl CustomPacketPayload for SplitPacketPayload {
+    const ID: &'static str = "neoforge:split";
+}
+
+/// 一条连接内尚未收齐的分片。注册表跨连接复用，不能把缓冲放在处理器里。
+#[derive(Default)]
+pub struct SplitBuffer {
+    pub data: Vec<u8>,
+    pub count: usize,
+}
+
 /// 任意一种模组消息。
 #[derive(Clone)]
 pub struct AnyPayload {
     id: &'static str,
     value: AnyPacket,
+    pub(crate) encoded: Option<net::Bytes>,
 }
 
 impl AnyPayload {
     pub fn new<T: CustomPacketPayload>(value: T) -> AnyPayload {
-        AnyPayload { id: T::ID, value: Arc::new(value) }
+        AnyPayload { id: T::ID, value: Arc::new(value), encoded: None }
     }
 
     /// 用 [`PayloadRegistrar::play_raw`] 登记的，内容的类型登记的人自己知道。
     pub fn raw(id: &'static str, value: AnyPacket) -> AnyPayload {
-        AnyPayload { id, value }
+        AnyPayload { id, value, encoded: None }
     }
 
     pub fn id(&self) -> &'static str {
@@ -498,6 +516,8 @@ impl NetworkPayloadSetup {
 
 /// 装着一条模组消息的包，照 `ClientboundCustomPayloadPacket`、`ServerboundCustomPayloadPacket`。
 pub struct CustomPayload {
+    /// 分片前已经写好的通道名和消息体，不含包号。
+    encoded: Option<net::Bytes>,
     /// 没有就是不认识的（`DiscardedPayload`）。
     pub(crate) registration: Option<Arc<Registration>>,
     pub(crate) id: String,
@@ -506,11 +526,14 @@ pub struct CustomPayload {
 
 impl CustomPayload {
     pub(crate) fn new(registration: Arc<Registration>, payload: AnyPayload) -> CustomPayload {
-        CustomPayload { registration: Some(registration), id: payload.id.to_owned(), value: Some(payload.value) }
+        CustomPayload { registration: Some(registration), id: payload.id.to_owned(), value: Some(payload.value), encoded: payload.encoded }
     }
 
     pub(crate) fn size_hint(&self) -> usize {
-        self.id.len() + 64
+        if let Some(bytes) = &self.encoded {
+            return 8 + bytes.len();
+        }
+        self.id.len() + 64 + self.value.as_ref().and_then(|v| v.downcast_ref::<SplitPacketPayload>()).map_or(0, |p| p.data.len())
     }
 
     /// 名字加内容。登记里没有的只记下名字，内容不要。
@@ -521,6 +544,10 @@ impl CustomPayload {
     ) -> impl StreamCodec<Value = CustomPayload> {
         of(
             |o, p: &CustomPayload| {
+                if let Some(bytes) = &p.encoded {
+                    o.write_bytes(bytes);
+                    return Ok(());
+                }
                 let (Some(r), Some(v)) = (&p.registration, &p.value) else {
                     return Err(CodecError(format!("{} 没有内容", p.id)));
                 };
@@ -531,7 +558,7 @@ impl CustomPayload {
                 let id = i.read_utf()?;
                 if let Some(r) = registry.get(protocol, &id).filter(|r| r.matches_flow(flow)) {
                     let v = (r.decode)(i).map_err(|e| CodecError(format!("Failed decoding custom payload {id}: {e}")))?;
-                    return Ok(CustomPayload { registration: Some(r.clone()), id, value: Some(v) });
+                    return Ok(CustomPayload { registration: Some(r.clone()), id, value: Some(v), encoded: None });
                 }
                 let max = match flow {
                     PacketFlow::Clientbound => MAX_UNKNOWN_CLIENTBOUND,
@@ -541,7 +568,7 @@ impl CustomPayload {
                     return Err(CodecError(format!("Payload may not be larger than {max} bytes")));
                 }
                 i.read_bytes(i.remaining())?;
-                Ok(CustomPayload { registration: None, id, value: None })
+                Ok(CustomPayload { registration: None, id, value: None, encoded: None })
             },
         )
     }

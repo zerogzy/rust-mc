@@ -10,6 +10,7 @@
 //! - `display`：接着召唤三种展示实体，改掉文字的那个，截图（openspec 变更 net-display）。
 //! - `posteffect`：再加上反色的后处理效果，截图。
 //! - `mobs`：接着放下几种动物，看它们掉头、走路，连拍（`herd_view.rs`）。
+//! - `orbs`：拍经验球的四张静物图和挖矿、飞行、修补连拍。
 //!
 //! 命令和点击都走玩家的那条路，只看画面这边有的，不去问服务端。世界在临时目录（`rmc-test-` 开头），做完就删。
 //! 出过错时截完图以退出码 1 退出。
@@ -21,7 +22,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use world::AIR;
 
-const VIEWS: [&str; 9] = ["world", "chest", "dig", "reopen", "far", "lan", "display", "posteffect", "mobs"];
+const VIEWS: [&str; 10] = ["world", "chest", "dig", "reopen", "far", "lan", "display", "posteffect", "mobs", "orbs"];
 const WORLD: &str = "rmc-test-beside";
 /// 一步最多等多久。
 const LIMIT: Duration = Duration::from_secs(60);
@@ -134,6 +135,9 @@ impl App {
         // 重新打开时，后台开世界的那几秒还没有
         if self.camera.local.beside.is_none() && self.loading.is_none() {
             return Err("服务端不在自己的线程上".into());
+        }
+        if p.what == "orbs" {
+            return self.orbs_step(crate::orbs_view::Server::Beside, None).map(|done| if done { Go::Shot } else { Go::Again });
         }
         let ready = |app: &App| app.seen(CHEST) == "chest" && app.seen(LAMP) == "jack_o_lantern" && app.seen(TOP) == "stone";
         match (p.step, p.what.as_str()) {

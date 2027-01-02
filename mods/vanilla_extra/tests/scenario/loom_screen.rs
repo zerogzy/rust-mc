@@ -238,7 +238,7 @@ impl Ui {
         let key = MenuTypes::of(&g.hooks).by_name("minecraft:loom").expect("应登记了织布机的菜单");
         let painter = MenuScreens::get(&g.hooks, key).and_then(|s| s.painter.clone()).expect("织布机应登记了自己画的界面");
         assert_eq!(painter.open(), Some((176, 166)), "界面的宽高");
-        Ui { g, _rules: rules, painter, inputs: [None; 3], selected: -1, result: None }
+        Ui { g, _rules: rules, painter, inputs: [None, None, None], selected: -1, result: None }
     }
 
     /// 放着白旗和红染料，32 种可选，没选。
@@ -253,13 +253,13 @@ impl Ui {
     fn select(&mut self, i: usize) {
         let name = selectable(&self.inputs)[i];
         self.selected = i as i8;
-        self.result = Some(woven(self.inputs[0].expect("放着旗"), name, "red"));
+        self.result = Some(woven(self.inputs[0].as_ref().expect("放着旗"), name, "red"));
     }
 
     /// 鼠标在 `mouse`（相对界面左上角）时画的一帧。
     fn frame_at(&self, mouse: (i32, i32)) -> Canvas {
-        let view = BlockMenuView { pos: glam::IVec3::ZERO, extra: &[self.selected as u8], inputs: &self.inputs, maps: &[None, None, None], result: self.result, left: LEFT, top: TOP };
-        self.painter.see_block(&view, &[None; 36]);
+        let view = BlockMenuView { pos: glam::IVec3::ZERO, extra: &[self.selected as u8], inputs: &self.inputs, maps: &[None, None, None], result: self.result.clone(), left: LEFT, top: TOP };
+        self.painter.see_block(&view, &[const { None }; 36]);
         let mut c = Canvas::default();
         self.painter.draw(&mut c, MenuPart::Below { mouse: (LEFT + mouse.0, TOP + mouse.1), partial: 0.0 });
         self.painter.draw(&mut c, MenuPart::Above);
@@ -357,7 +357,7 @@ fn slot_backgrounds() {
         ([None, None, one("creeper_banner_pattern")], vec![NO_BANNER, NO_DYE, DISABLED]),
     ] {
         let mut ui = Ui::new();
-        ui.inputs = inputs;
+        ui.inputs = inputs.clone();
         assert_eq!(ui.frame().sprites(), want, "{inputs:?}");
     }
 }
@@ -437,7 +437,7 @@ fn preview_shows_every_layer() {
 
     // 旗上原来有的在下面；颜色各是各的
     ui.inputs = [Some(banner("blue", 1, 1)), one("white_dye"), None];
-    ui.result = Some(woven(ui.inputs[0].unwrap(), name, "white"));
+    ui.result = Some(woven(ui.inputs[0].as_ref().unwrap(), name, "white"));
     let c = ui.frame();
     assert_eq!(c.preview(), [("base", BLUE), ("creeper", RED), (name, WHITE)]);
     assert!(!c.has_error());

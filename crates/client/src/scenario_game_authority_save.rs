@@ -1,44 +1,72 @@
-//! 规格 `openspec/specs/game-authority/spec.md`「存档不变」。
+//! 规格 `openspec/specs/game-authority/spec.md`「掉落物归权威一侧」里存档的那个场景。
 //!
-//! 固定样本 `tests/data/save-authority` 是拆分之前的代码（`ee0bd5c`）写的：超平坦、生存玩家、背包里有东西、
-//! 地上两样掉落物、一头牛、床的重生点、时刻带小数。用 `session::open` 建新世界、摆好、`session::close` 写出来的。
-//! 那时玩家还在 `world.json` 里；现在挪到了他自己的文件（openspec 变更 player-data）。
+//! 世界现搭：超平坦、生存玩家、背包里有东西、地上两样掉落物、一头牛、床的重生点、时刻带小数，用 `testkit::write` 写出来，
+//! 再用 `session::open` 打开、`session::close` 存一次。除了掉落物，顺带看别的每一项也不变：开一次世界不该丢东西。
 
+use crate::inventory::Inventory;
 use crate::options::Options;
-use crate::save;
-use crate::save::testkit::{copy_sample, temp_root};
+use crate::save::testkit::{host_json, level_json, temp_root};
+use crate::save::{self, LevelData, PlayerData, WorldData};
 use crate::session::{self, Config, Info};
+use glam::{DVec3, IVec3};
+use sim::item::Stack;
+use sim::mob::{Kind, Mobs};
+use sim::player::{GameMode, Player};
+use std::collections::HashMap;
 use std::fs;
+use std::path::Path;
 use std::sync::Arc;
 
 const WORLD: &str = "authority";
 
-// game-authority / 存档不变 / 旧存档
+/// 把那个世界写进 `root`。
+fn write(root: &Path) {
+    let mut p = Player::new(DVec3::new(3.5, 64.0, -2.25), GameMode::Survival);
+    (p.y_rot, p.x_rot, p.vitals.health) = (45.0, 10.0, 13.0);
+    let mut inv = Inventory::default();
+    inv.items[0] = Stack::named("stone", 32);
+    inv.items[1] = Stack::named("iron_pickaxe", 1).map(|s| Stack { damage: 7, ..s });
+    let mut drops = crate::game::Drops::new();
+    drops.spawn_item(DVec3::new(1.25, 64.0, 5.5), DVec3::new(0.1, 0.2, 0.0), Stack::named("dirt", 3).unwrap(), 10);
+    drops.spawn_item(DVec3::new(-4.0, 65.5, 5.5), DVec3::ZERO, Stack::named("diamond", 1).unwrap(), 40);
+    drops.list[1].age = 1234;
+    let mut mobs = Mobs::new(7);
+    mobs.spawn(Kind::Cow, DVec3::new(6.5, 64.0, 1.5), false, false);
+    let level = LevelData::capture(&sim::level::Level::new(7), Some((IVec3::new(2, 64, 2), 90.0)));
+    let mut w = WorldData::capture(WORLD, 7, 13000.375, PlayerData::capture(&p, &inv), &drops, level, &mobs);
+    // 命令引擎什么都没有时也写这一项
+    w.commands = Some(serde_json::json!({
+        "random": { "salt": 0, "sequence_id": true, "states": {}, "world_seed": true },
+        "schedule": [],
+        "scoreboard": { "objectives": {}, "scores": {}, "slots": {} },
+        "storage": {},
+        "tags": {},
+    }));
+    save::testkit::write(root, WORLD, &HashMap::new(), w).unwrap_or_else(|e| panic!("写存档失败：{e}"));
+}
+
+/// 盘上的三份：`world.json`、主世界的 `level.json`、房主的文件。第几次存档的序号去掉，两份的要一样。
+fn read(root: &Path) -> ([serde_json::Value; 3], u64) {
+    let mut world: serde_json::Value = serde_json::from_slice(&fs::read(root.join(WORLD).join("world.json")).unwrap()).unwrap();
+    let mut level = level_json(root, WORLD);
+    let [a, b] = [&mut world, &mut level].map(|v| v.as_object_mut().unwrap().remove("saved").and_then(|n| n.as_u64()).expect("应记着第几次存档"));
+    assert_eq!(a, b, "world.json 和 level.json 应是同一次存的");
+    ([world, level, host_json(root, WORLD)], a)
+}
+
 // game-authority / 掉落物归权威一侧 / 存档里的掉落物
 #[test]
-fn 旧存档读进来再存不变() {
+fn 存档里的掉落物() {
     let root = temp_root("authority-save");
-    copy_sample("save-authority", &root, WORLD);
-    let read = || serde_json::from_slice::<serde_json::Value>(&fs::read(root.join(WORLD).join("world.json")).unwrap()).unwrap();
-    let mut before = read();
-    // 饰品格归了模组（openspec 变更 curios-mod），没装时不写这两项；样本里全是空的，没丢东西
-    let player = before["player"].as_object_mut().unwrap();
-    for (k, empty) in [("curios", serde_json::Value::Null), ("hidden", false.into())] {
-        let v = player.remove(k).unwrap_or_else(|| panic!("前提：样本里有 {k}"));
-        assert!(v.as_array().unwrap().iter().all(|x| *x == empty), "前提：样本里的 {k} 全空：{v}");
-    }
-    // 农夫琐事2 也归了模组（openspec 变更 farmers-dislikes-mod）：动物过日子的账、说过的提示引擎不再写
-    before.as_object_mut().unwrap().remove("ranch").expect("前提：样本里有说过的提示");
-    before["mobs"][0].as_object_mut().unwrap().remove("care").expect("前提：样本里的牛记着饿不饿");
-    // 背包也归了模组（openspec 变更 sophisticatedbackpacks-mod），世界里不再单列这两项；样本里是空的，没丢东西
-    let level = before["level"].as_object_mut().unwrap();
-    for k in ["backpacks", "upgrades"] {
-        let v = level.remove(k).unwrap_or_else(|| panic!("前提：样本里有 {k}"));
-        assert!(v.as_array().unwrap().is_empty(), "前提：样本里的 {k} 是空的：{v}");
-    }
-    assert_eq!(before["drops"].as_array().map(Vec::len), Some(2), "前提：样本里有两样掉落物");
-    assert_eq!(before["mobs"].as_array().map(Vec::len), Some(1), "前提：样本里有一头牛");
-    assert_eq!(before["time"], 13000.375, "前提：样本里的时刻带小数");
+    write(&root);
+    let (before, first) = read(&root);
+    let [world, level, host] = &before;
+    assert_eq!(level["drops"].as_array().map(Vec::len), Some(2), "前提：有两样掉落物");
+    assert_eq!(level["mobs"].as_array().map(Vec::len), Some(1), "前提：有一头牛");
+    assert_eq!(world["time"], 13000.375, "前提：时刻带小数");
+    assert_eq!(host["respawn"], serde_json::json!({ "pos": [2, 64, 2], "yaw": 90.0 }), "前提：有床的重生点，睡床定的没有俯仰");
+    assert!(!world["shared"].as_object().unwrap().contains_key("packs"), "装着的东西存在物品上，世界共用数据里不再写 packs");
+    assert!(!level["level"].as_object().unwrap().contains_key("packs"), "维度数据里也不写 packs");
 
     let rules = modtest::RulesDir::new();
     let hooks = Arc::new(sim::hooks::build(&[], &sim::hooks::Env { rules_dir: rules.path().to_path_buf() }).unwrap());
@@ -52,28 +80,14 @@ fn 旧存档读进来再存不变() {
     assert_eq!(o.camera.game.time.now(), 13000.375);
     session::close(&mut o.save, &mut o.streamer, &o.lod, &mut o.camera, Info { name: &o.name, seed: o.seed, bare: &o.bare });
 
-    // 玩家、重生点、末影箱挪到了房主的文件里；拼回原来的地方，每个字段都要和原来一样
-    let (mut after, mut host) = (read(), save::testkit::host_json(&root, WORLD));
-    let (b, h) = (after.as_object_mut().unwrap(), host.as_object_mut().unwrap());
-    assert!(b.remove("singleplayer_uuid").is_some(), "world.json 应记着房主是谁");
-    for k in ["player", "spawn_forced"] {
-        assert!(!b.contains_key(k), "world.json 里不该再有 {k}");
-    }
-    let level = b["level"].as_object_mut().unwrap();
-    for k in ["spawn", "ender"] {
-        assert!(!level.contains_key(k), "world.json 的 level 里不该再有 {k}");
-    }
-    assert!(!before["level"]["spawn"].is_null(), "前提：样本里有床的重生点");
-    let r = h.remove("respawn").expect("房主的文件里应有重生点");
-    assert!(r.get("pitch").is_none(), "睡床定的重生点没有俯仰");
-    level.insert("spawn".into(), serde_json::json!([r["pos"], r["yaw"]]));
-    level.insert("ender".into(), h.remove("ender").expect("房主的文件里应有末影箱"));
-    assert_eq!(h.remove("version"), Some(3.into()));
-    b.insert("player".into(), host);
-    let (a, b) = (before.as_object().unwrap(), after.as_object().unwrap());
-    assert_eq!(a.keys().collect::<Vec<_>>(), b.keys().collect::<Vec<_>>());
-    for k in a.keys() {
-        assert_eq!(a[k], b[k], "字段 {k}");
+    let (after, second) = read(&root);
+    assert!(second > first, "前提：又存了一次");
+    for (what, (a, b)) in ["world.json", "level.json", "房主的文件"].into_iter().zip(before.iter().zip(&after)) {
+        let (a, b) = (a.as_object().unwrap(), b.as_object().unwrap());
+        assert_eq!(a.keys().collect::<Vec<_>>(), b.keys().collect::<Vec<_>>(), "{what} 有哪些字段");
+        for k in a.keys() {
+            assert_eq!(a[k], b[k], "{what} 的字段 {k}");
+        }
     }
     drop(o);
     let _ = fs::remove_dir_all(&root);

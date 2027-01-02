@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 
 # 系统高级电脑、系统口袋电脑（cc_sable_control 的 cc_system_devices，加它底下 CC: Tweaked 的那一部分；openspec 变更 cc-system-devices-mod）。
-# 游戏这边只依赖 modapi；跑 Lua 的核心在 computer/。assets/、data/ 和 src/resources.in 由 tools/电脑导出/导出.py 从资源库写出来。
+# 游戏这边只依赖 modapi；跑 Lua 的核心在 computer/。assets/、data/ 和 src/resources.in 由 mods/cc_system_devices/tools/导出.py 从资源库写出来。
 
 [dependencies]
 modapi = { path = "../../crates/modapi" }

@@ -20,7 +20,7 @@ use world::blocks::reg;
 use world::{BlockId, Identifier};
 
 /// 地上的一件东西（`ItemEntity`），`Mobs::tick_all` 之前抄来的。
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct GroundItem {
     pub id: u32,
     pub pos: DVec3,
@@ -153,15 +153,17 @@ impl Mobs {
             if !self.ground[k].bbox().intersects(&reach) {
                 continue;
             }
-            let it = self.ground[k];
+            let it = &self.ground[k];
             if it.stack.count == 0 || it.pickup_delay > 0 {
                 continue;
             }
+            let it = it.clone();
             let mut c = GoalCtx { mobs: self, w: Land(w.0), env, m, disabled: Flags::NONE };
             if !c.wants_to_pick_up(&it.stack) {
                 continue;
             }
-            let taken = pick(&mut c, it.stack).min(it.stack.count);
+            let count = it.stack.count;
+            let taken = pick(&mut c, it.stack).min(count);
             if taken > 0 {
                 self.ground[k].stack.count -= taken;
                 self.out.picked.push((it.id, taken));
@@ -216,14 +218,14 @@ impl GoalCtx<'_> {
 
     /// 地上的这一件；捡完了、没了是 None。
     pub fn ground_item(&self, id: u32) -> Option<GroundItem> {
-        self.mobs.ground.iter().find(|i| i.id == id && i.stack.count > 0).copied()
+        self.mobs.ground.iter().find(|i| i.id == id && i.stack.count > 0).cloned()
     }
 
     /// 碰箱横着多 `h`、竖着多 `v` 格里的东西，由近到远。
     pub fn ground_items(&self, h: f64, v: f64) -> Vec<GroundItem> {
         let mut b = self.m.bbox();
         (b.min, b.max) = (b.min - DVec3::new(h, v, h), b.max + DVec3::new(h, v, h));
-        let mut near: Vec<_> = self.mobs.ground.iter().filter(|i| i.stack.count > 0 && i.bbox().intersects(&b)).copied().collect();
+        let mut near: Vec<_> = self.mobs.ground.iter().filter(|i| i.stack.count > 0 && i.bbox().intersects(&b)).cloned().collect();
         near.sort_by(|a, b| a.pos.distance_squared(self.m.pos).total_cmp(&b.pos.distance_squared(self.m.pos)));
         near
     }

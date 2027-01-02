@@ -188,6 +188,10 @@ pub struct Mob {
     /// 上一个打它的（PLAYER 或动物编号，0 = 没有；`LivingEntity.lastHurtByMob`），还记多久。
     pub attacker: u32,
     attacked: u16,
+    /// 玩家功劳独立于最后一击。离线和读档后只凭 UUID 认人，不能复用旧编号。
+    pub player_credit: Option<([i32; 4], u16)>,
+    /// 还没登记 UUID 的单机或测试环境。
+    local_credit: Option<(u32, u16)>,
     /// 受惊还剩多少刻。
     pub scare: u16,
     pub cooldown: u8,
@@ -479,7 +483,7 @@ fn depth(w: &Land<impl View>, m: &Mob) -> f64 {
 }
 
 /// 扔出来的东西：蛋、獾刨的土，射出来的箭。
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Shot {
     /// 从 1 数，一次运行里不重复。
     pub id: u32,
@@ -505,7 +509,7 @@ impl Shot {
 
     /// 飞一步，两端都用。返回撞上方块或世界边界没有。
     pub fn fly(&mut self, w: &impl Blocks, border: &crate::border::Bounds) -> bool {
-        if let Some(mut a) = self.arrow {
+        if let Some(mut a) = self.arrow.clone() {
             let hit = self.fly_arrow(&mut a, w, border);
             self.arrow = Some(a);
             return hit;
@@ -809,6 +813,11 @@ impl Grid {
             }
         }
     }
+}
+
+enum PlayerCredit {
+    Online(u32),
+    Owner([i32; 4]),
 }
 
 pub struct Mobs {
@@ -1219,11 +1228,51 @@ impl Mobs {
         true
     }
 
+    fn credit_player(&self, by: u32) -> Option<PlayerCredit> {
+        if is_player(by) {
+            return Some(PlayerCredit::Online(by));
+        }
+        if by == 0 {
+            return None;
+        }
+        let wolf = self.get(by).filter(|m| m.kind == Kind::Wolf && m.has(flag::TAME))?;
+        // LivingEntity.java:1375–1388 直接记狼主人的 UUID，结算事件时才查他在不在线。
+        Some(wolf.owner.map_or(PlayerCredit::Online(PLAYER), PlayerCredit::Owner))
+    }
+
+    fn remember_player(people: &[(u32, [i32; 4])], m: &mut Mob, credit: PlayerCredit) {
+        let uuid = match credit {
+            PlayerCredit::Owner(uuid) => uuid,
+            PlayerCredit::Online(who) => {
+                let Some(&(_, uuid)) = people.iter().find(|p| p.0 == who) else {
+                    m.player_credit = None;
+                    m.local_credit = Some((who, 100));
+                    return;
+                };
+                uuid
+            }
+        };
+        m.player_credit = Some((uuid, 100));
+        m.local_credit = None;
+    }
+
+    fn credited(&self, m: &Mob) -> Option<u32> {
+        let (uuid, _) = match m.player_credit {
+            Some(c) => c,
+            None => return m.local_credit.map(|c| c.0),
+        };
+        self.people.iter().find(|p| p.1 == uuid).map(|p| p.0)
+    }
+
     /// [`Self::hurt_from`] 的后一半：扣掉算好的伤害，击退、叫声、还手，死了掉东西。
     /// `invul` = 以后无敌几刻；None 是无敌时间里补的差额，不变红、不击退、不叫。
     #[allow(clippy::too_many_arguments)]
     fn strike(&mut self, v: &dyn View, i: usize, damage: f32, invul: Option<u8>, cause: Cause, by: u32, from: Option<DVec3>, knock: f64) {
+        let credit = self.credit_player(by);
         let m = &mut self.list[i];
+        if let Some(who) = credit {
+            Self::remember_player(&self.people, m, who);
+        }
         if let Some(n) = invul {
             (m.hurt, m.invul) = (10, n);
         }
@@ -1254,14 +1303,24 @@ impl Mobs {
         if m.health <= 0.0 {
             m.death = 1;
             m.stop();
-            let m = m.clone();
+            let mut m = m.clone();
             let pitch = self.pitch(baby) * tone;
             if invul.is_some() {
                 self.out.cry(pos, voice.death, voice.volume, pitch);
             }
             let fate = self.fate(v, &m, by);
             match fate {
-                harm::Fate::Die if self.class_killed(v, i, cause, by) => self.loot(v, &m, by, cause),
+                harm::Fate::Die if self.class_killed(v, i, cause, by) => {
+                    self.loot(v, &mut m, by, cause);
+                    // 死亡动画也不再显示已掉出的装备。
+                    if self.list[i].equipped().is_some() {
+                        for slot in monster::EquipmentSlot::ALL {
+                            if m.item_by_slot(slot).is_none() {
+                                self.list[i].set_item_slot(slot, None);
+                            }
+                        }
+                    }
+                }
                 harm::Fate::Die => {}
                 harm::Fate::Quiet => {}
                 harm::Fate::Live(h) => (self.list[i].death, self.list[i].health) = (0, h),
@@ -1314,10 +1373,10 @@ impl Mobs {
         let thrown = matches!(cause, Cause::Typed(t) if t.ty.id == "minecraft:indirect_magic");
         let direct = !cause.is_projectile() && !cause.is_explosion() && !thrown && cause != Cause::Magic;
         let by = Source { cause, attacker, direct: attacker.filter(|_| direct) };
-        let Some(gear) = gear.filter(|g| !self.enchantments.is_empty() && g.iter().flatten().any(|s| !s.comps.is_empty())) else {
+        let Some(gear) = gear.filter(|g| !self.enchantments.is_empty() && g.iter().flatten().any(|s| !s.comps().is_empty())) else {
             return Killer { by, worn: Vec::new(), weapon: Vec::new() };
         };
-        let weapon = gear[0].filter(|_| direct).map_or_else(Vec::new, |s| crate::enchantment::read(&s, crate::enchantment::ENCHANTMENTS));
+        let weapon = gear[0].as_ref().filter(|_| direct).map_or_else(Vec::new, |s| crate::enchantment::read(s, crate::enchantment::ENCHANTMENTS));
         Killer { by, worn: enchantment_helper::worn(gear, &self.enchantments), weapon }
     }
 
@@ -1359,10 +1418,8 @@ impl Mobs {
         match *after {
             After::Hurt { damage, ty } => {
                 let ((cause, from), health, grounded) = (owner.cause(ty), m.health, m.on_ground);
-                self.wound(v, m, cause, damage);
+                self.wound_by(v, m, cause, damage, owner.id);
                 if m.health < health {
-                    m.remember_hurt(cause, owner.id);
-                    (m.attacker, m.attacked) = (owner.id, 100);
                     if let Some(from) = from {
                         m.pushed(0.4, m.pos - from, grounded);
                     }
@@ -1383,7 +1440,7 @@ impl Mobs {
             return e.ground.stay(m.pos, m.on_ground);
         }
         let (mut ground, held) = (std::mem::take(&mut e.ground), std::mem::take(&mut e.held));
-        let gear = e.gear;
+        let gear = e.gear.clone();
         let mut this = Being::mob(m);
         if !held.is_empty() {
             (this.riding, this.below) = (m.ride.is_some() || m.on != 0, Some(w.0.block((m.pos - DVec3::Y * 0.500_001).floor().as_ivec3())));
@@ -1473,7 +1530,7 @@ impl Mobs {
     }
 
     /// 死了掉什么：战利品表，再照规则 loot.json 加减（所有对上的规则都算）。
-    fn loot(&mut self, v: &dyn View, m: &Mob, by: u32, cause: Cause) {
+    fn loot(&mut self, v: &dyn View, m: &mut Mob, by: u32, cause: Cause) {
         // 规则 `mob_drops` 关着：什么都不掉，掉落事件也不发（`LivingEntity.shouldDropLoot`）
         if !self.world.drops {
             return;
@@ -1482,7 +1539,8 @@ impl Mobs {
         let killer = self.killer(by, cause);
         self.loot_table(m, by, &killer);
         // 掉落表以后（`dropAllDeathLoot`）
-        self.drop_gear(m, by, &killer);
+        self.drop_gear(m, &killer);
+        self.drop_xp(v, m, &killer);
         // 生物掉落事件：先把这只掉的东西收成列表，触发，再按列表掉出
         if self.hs.hooks.has::<crate::hooks::MobDrops>() {
             let mut drops = Vec::new();
@@ -1504,6 +1562,48 @@ impl Mobs {
                 self.out.events.push(Event::Throw { pos: m.pos + DVec3::Y * 0.3, vel: DVec3::new(0.0, 0.2, 0.0), stack });
             }
         }
+    }
+
+    /// `LivingEntity.dropExperience`；规则 `mob_drops` 由 [`Self::loot`] 看过了。
+    fn drop_xp(&mut self, v: &dyn View, m: &Mob, killer: &Killer) {
+        let credit = m.player_credit.is_some() || m.local_credit.is_some();
+        // 怪物小的也给（`Monster.shouldDropExperience`）
+        if !credit || m.baby() && !monster(m.kind) {
+            return;
+        }
+        let original = self.xp_reward(m, killer);
+        let mut ev = crate::hooks::LivingExperienceDrop { entity: crate::hooks::Living::Mob(m), attacking_player: self.credited(m), original, amount: original, cancel: false };
+        self.fire::<crate::hooks::LivingExperienceDrop>(v, &mut ev, false);
+        if !ev.cancel && ev.amount > 0 {
+            self.out.events.push(Event::Xp { pos: m.pos, amount: ev.amount });
+        }
+    }
+
+    /// `LivingEntity.getExperienceReward`
+    fn xp_reward(&mut self, m: &Mob, killer: &Killer) -> i32 {
+        use types::MobCategory;
+        let animal = |s: &mut Self| 1 + s.n(3) as i32;
+        let base = match types::get(m.kind).map(|t| (t.builder.experience, t.builder.category)) {
+            Some((Some(points), _)) => self.with_gear_xp(m, points(m)),
+            Some((None, MobCategory::Monster)) => self.with_gear_xp(m, 5),
+            Some((None, MobCategory::Ambient | MobCategory::Misc)) => 0,
+            _ => animal(self),
+        };
+        // `EnchantmentHelper.processMobExperience`
+        if killer.worn.iter().any(|h| h.enchantment.works.has(Value::MobExperience)) {
+            enchantment_helper::mob_experience(&killer.worn, Being::mob(m), &mut || self.f(), base)
+        } else {
+            base
+        }
+    }
+
+    /// `Mob.getBaseExperienceReward`
+    fn with_gear_xp(&mut self, m: &Mob, points: i32) -> i32 {
+        if points <= 0 || m.equipped().is_none() {
+            return points;
+        }
+        let worn = m.gear().iter().zip(m.drop_chances().0).filter(|(s, chance)| s.is_some() && *chance <= 1.0).count();
+        (0..worn).fold(points, |n, _| n.saturating_add(1 + self.n(3) as i32))
     }
 
     fn loot_table(&mut self, m: &Mob, by: u32, killer: &Killer) {
@@ -1538,14 +1638,14 @@ impl Mobs {
     fn jar_loot(&mut self, m: &Mob, id: String, base: Option<Vec<Stack>>, by: u32, killer: &Killer) {
         use crate::loot::{Deaths, Seen};
         // 主手那件上的附魔
-        let hand = |g: Option<&[crate::item::Slot; 6]>| g.and_then(|g| g[0].clone()).filter(|s| !s.comps.is_empty()).map_or_else(Vec::new, |s| crate::enchantment::read(&s, crate::enchantment::ENCHANTMENTS));
+        let hand = |g: Option<&[crate::item::Slot; 6]>| g.and_then(|g| g[0].clone()).filter(|s| !s.comps().is_empty()).map_or_else(Vec::new, |s| crate::enchantment::read(&s, crate::enchantment::ENCHANTMENTS));
         let seen = |m: &Mob| Seen { id: types::get(m.kind).map_or_else(|| format!("minecraft:{}", m.kind.spec().name), |t| t.id.to_string()), baby: m.baby(), fire: m.on_fire(), size: m.cube_size().map(i64::from), weapon: hand(m.equipped()) };
         let attacker = if is_player(by) { Some(Seen { weapon: hand(self.gear.get(&by)), ..Seen::player() }) } else { self.striker(by).map(seen) };
         // 直接碰到它的不是人的（箭、药水），没有手
         let direct = attacker.clone().map(|a| Seen { weapon: killer.weapon.clone(), ..a });
         let deaths = Deaths { this: Some(seen(m)), direct, attacker, levels: killer.levels(), enchantments: Some(self.enchantments.clone()) };
         // `lastHurtByPlayerMemoryTime`：刚被玩家打过的，摔死、烧死也算玩家打死的（条件 `killed_by_player`）
-        let credit = is_player(by) || is_player(m.attacker) && m.attacked > 0;
+        let credit = m.player_credit.is_some() || m.local_credit.is_some();
         let list = crate::rules::rules().mob_loot(id, base, credit, deaths, &mut || self.f() as f64);
         for stack in list {
             self.out.events.push(Event::Throw { pos: m.pos + DVec3::Y * 0.3, vel: DVec3::new(0.0, 0.2, 0.0), stack });
@@ -1675,6 +1775,12 @@ impl Mobs {
 
     /// 玩家走了：编号会给下一个进来的人用，别把旧账算到他头上。
     pub fn forget(&mut self, who: u32) {
+        self.gear.remove(&who);
+        for shot in &mut self.shots {
+            if let Some(a) = &mut shot.arrow && a.owner == who {
+                a.owner = 0;
+            }
+        }
         self.foes.retain(|f| f.0 != who && f.1 != who);
         self.slain.retain(|s| s.0 != who);
         // 走不到的、停着的生物不会自己发现他走了
@@ -1706,8 +1812,27 @@ impl Mobs {
         self.players.clear();
         self.players.extend_from_slice(players);
         self.laps.clear();
+        if players.is_empty() {
+            return self.skip_tick();
+        }
+        self.tick_near(v, players);
+    }
+
+    /// 没有玩家、有 `/forceload` 的区块的世界走一刻：只有那些区块里的走，不生成、不放动物、不因为离玩家远而消失
+    /// （`Mob.checkDespawn` 找不到最近的玩家就不管）。`world` 只用它的时间、天气、半径。
+    pub fn tick_forced(&mut self, v: &impl View, world: &Env) {
+        self.players.clear();
+        self.laps.clear();
+        // 离哪都远、谁也看不见的一个人：每只生物的 AI 总要理着一个
+        let far = DVec3::new(1.0e9, 0.0, 1.0e9);
+        let nobody = Env { who: 0, pos: far, eye: far, bbox: Aabb { min: far, max: far }, seen: false, prey: false, sneaking: false, held: None, off: None, worn: [None; 4], aim: None, ..*world };
+        self.tick_near(v, &[nobody]);
+    }
+
+    /// `players` 不空。`self.players` 空着时里面那个是假的（[`Self::tick_forced`]）。
+    fn tick_near(&mut self, v: &impl View, players: &[Env]) {
         // 时间、天气、半径每个玩家的都一样
-        let Some(world) = players.first() else { return self.skip_tick() };
+        let world = &players[0];
         self.hs.world = world_of(world, self.dimension);
         if self.freeze {
             return self.skip_tick();
@@ -1738,8 +1863,10 @@ impl Mobs {
         self.finder.budget = path::BUDGET;
         self.finder.brain_budget = path::BRAIN_BUDGET;
         self.minds = false;
-        self.inhabit(v, players);
-        self.populate(v, players);
+        if !self.players.is_empty() {
+            self.inhabit(v, players);
+            self.populate(v, players);
+        }
         self.grid.build(&self.list);
         self.tell_exts(v, |x, h| x.level_tick(h));
     }
@@ -1773,7 +1900,14 @@ impl Mobs {
                 m.target = 0;
             }
             // 拿出来单独算，原处留个“死的”空壳，别的照样能查
-            let shell = Mob { id: m.id, death: 1, pos: m.pos, ..Mob::default() };
+            // 这一刻里它可能咬死另一只。空壳也要认得狼的主人，攻击者的经验附魔保留到这一步结束。
+            let mut shell = Mob { id: m.id, death: 1, pos: m.pos, kind: m.kind, owner: m.owner, flags: m.flags & flag::TAME, ..Mob::default() };
+            if let Some(gear) = m
+                .equipped()
+                .filter(|g| g.iter().flatten().any(|s| !s.comps().is_empty()))
+            {
+                shell.ext.get_or_insert_with(Default::default).gear.clone_from(gear);
+            }
             let mut m = std::mem::replace(m, shell);
             self.tick_one(&w, focus(players, &self.people, &m), &mut m, d2);
             self.list[i] = m;
@@ -1789,7 +1923,8 @@ impl Mobs {
         let far = radius + 40.0;
         let (watchers, forced) = (std::mem::take(&mut self.watchers), std::mem::take(&mut self.forceloads));
         let near = |at: DVec3| flat2(players, at) < far * far || watchers.iter().any(|p| flat(*p, at) < far * far);
-        let gone = |m: &Mob| !persists(m) && !near(m.pos) && !kept(&forced, m.pos);
+        let alone = self.players.is_empty();
+        let gone = |m: &Mob| !alone && !persists(m) && !near(m.pos) && !kept(&forced, m.pos);
         for i in 0..self.list.len() {
             if self.list[i].kind == Kind::Bee && gone(&self.list[i]) {
                 let m = self.list[i].clone();
@@ -1800,19 +1935,30 @@ impl Mobs {
         let void = w.height().void();
         for i in 0..self.list.len() {
             let m = &mut self.list[i];
-            if m.pos.y >= void || !m.alive() || !w.column_loaded(m.pos.x.floor() as i32, m.pos.z.floor() as i32) {
+            if m.pos.y >= void || !m.alive() || (alone && !kept(&forced, m.pos)) || !w.column_loaded(m.pos.x.floor() as i32, m.pos.z.floor() as i32) {
                 continue;
             }
             self.hurt_from(v, i, 4.0, Cause::Void, 0, None, 0.0);
         }
         // 和平难度：怪物分类的生物当刻消失（`Mob.checkDespawn`）
         let peaceful = self.world.difficulty == crate::gamerules::Difficulty::Peaceful;
-        self.list.retain(|m| m.death < GONE &&!gone(m) && !(peaceful && monster(m.kind)));
+        self.list.retain(|m| m.death < GONE && !gone(m) && !(peaceful && monster(m.kind) && (!alone || kept(&forced, m.pos))));
         self.forceloads = forced;
     }
 
     /// env = 它理的那个玩家，d2 = 离最近的玩家多远。
     fn tick_one(&mut self, w: &Land<impl View>, env: &Env, m: &mut Mob, d2: f64) {
+        // 乘客和远处低频思考的动物也要每刻扣一次。
+        fn decay<T>(credit: &mut Option<(T, u16)>) {
+            if let Some((_, left)) = credit {
+                *left = left.saturating_sub(1);
+                if *left == 0 {
+                    *credit = None;
+                }
+            }
+        }
+        decay(&mut m.player_credit);
+        decay(&mut m.local_credit);
         m.remember();
         let led = m.led.take();
         if let Some(from) = led {
@@ -1966,6 +2112,10 @@ impl Mobs {
 
     /// 环境伤害（m 正拿在手里，不在数组里）。
     pub(crate) fn wound(&mut self, v: &dyn View, m: &mut Mob, cause: Cause, damage: f32) {
+        self.wound_by(v, m, cause, damage, 0);
+    }
+
+    fn wound_by(&mut self, v: &dyn View, m: &mut Mob, cause: Cause, damage: f32, by: u32) {
         let damage = crate::hooks::damage::sane(damage);
         if damage <= 0.0 || !m.alive() || m.is_invulnerable_to(cause) {
             return;
@@ -1975,17 +2125,17 @@ impl Mobs {
             return;
         }
         if let Some(f) = m.kind.struck() {
-            return f(&mut animal::Herd::new(self, &ai::ctx::Dyn(v)), m, 0, cause);
+            return f(&mut animal::Herd::new(self, &ai::ctx::Dyn(v)), m, by, cause);
         }
         self.stop_sleeping(v, m);
         if self.class_incoming(v, m, cause) {
-            self.wound_taken(v, m, cause, damage);
-            self.class_after_hurt(v, m, cause, 0);
+            self.wound_taken(v, m, cause, damage, by);
+            self.class_after_hurt(v, m, cause, by);
         }
     }
 
     /// [`Self::wound`] 的后一半：真的受这一下。
-    fn wound_taken(&mut self, v: &dyn View, m: &mut Mob, cause: Cause, damage: f32) {
+    fn wound_taken(&mut self, v: &dyn View, m: &mut Mob, cause: Cause, damage: f32, by: u32) {
         let original = damage;
         let Some((damage, invul)) = self.incoming(v, m, cause, damage) else { return };
         let raw = damage;
@@ -2004,7 +2154,14 @@ impl Mobs {
         m.scare = 100;
         m.wake();
         m.health -= damage;
-        m.remember_hurt(cause, 0);
+        m.remember_hurt(cause, by);
+        // 荆棘可能当场致死。和 strike 一样，先记归属，再算战利品与经验。
+        if by != 0 && damage > 0.0 {
+            if let Some(who) = self.credit_player(by) {
+                Self::remember_player(&self.people, m, who);
+            }
+            (m.attacker, m.attacked) = (by, 100);
+        }
         let voice = &m.voice();
         if full {
             self.out.cry(m.pos, if m.health <= 0.0 { voice.death } else { voice.hurt }, voice.volume, 1.0);
@@ -2012,7 +2169,7 @@ impl Mobs {
         if m.health <= 0.0 {
             m.death = 1;
             m.stop();
-            match self.fate(v, m, 0) {
+            match self.fate(v, m, by) {
                 harm::Fate::Die => {
                     // getKillCredit：刚被玩家打过的算玩家的
                     if is_player(m.attacker) && m.attacked > 0 {
@@ -2022,7 +2179,7 @@ impl Mobs {
                     if m.attacker == PLAYER && m.attacked > 0 {
                         self.out.note(Trigger::PlayerKilledEntity, &[m.id], Some(Hit { cause: Some(cause), damage, ..Hit::default() }));
                     }
-                    self.loot(v, m, 0, Cause::Generic);
+                    self.loot(v, m, by, if by == 0 { Cause::Generic } else { cause });
                 }
                 harm::Fate::Quiet => {}
                 harm::Fate::Live(h) => (m.death, m.health) = (0, h),
@@ -2031,7 +2188,7 @@ impl Mobs {
         if damage > 0.0 {
             self.damage_post(v, m, cause, original, damage);
         }
-        self.class_hurt_taken(v, m, cause, 0);
+        self.class_hurt_taken(v, m, cause, by);
     }
 
     /// 和挤着它的互相推（`LivingEntity.pushEntities`），隔一刻一次。
@@ -2375,7 +2532,12 @@ impl Mobs {
     fn tick_shots(&mut self, w: &Land<impl View>) {
         let mut k = 0;
         while k < self.shots.len() {
-            let mut s = self.shots[k];
+            let mut s = self.shots[k].clone();
+            // 没有玩家时只有强制加载的区块里的抛射物走刻。
+            if self.players.is_empty() && (!kept(&self.forceloads, s.pos) || !w.column_loaded(s.pos.x.floor() as i32, s.pos.z.floor() as i32)) {
+                k += 1;
+                continue;
+            }
             s.age += 1;
             if s.arrow.is_some() {
                 if self.tick_arrow(w, &mut s) {

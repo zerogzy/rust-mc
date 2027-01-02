@@ -137,7 +137,7 @@ impl Held {
         m.ammo = b.loaded();
         Some(Self {
             id: s.id,
-            comps: s.comps.clone(),
+            comps: s.comps().clone(),
             off,
             look,
             m,
@@ -164,7 +164,7 @@ impl Held {
     /// 枪还是那把，装的东西变了。
     pub fn refresh(&mut self, s: &Stack) {
         let mode = self.b.mode.clone();
-        (self.comps, self.b) = (s.comps.clone(), stack::build(s));
+        (self.comps, self.b) = (s.comps().clone(), stack::build(s));
         if self.b.mode != mode || self.m.ammo != self.b.loaded() {
             self.m.ammo = self.b.loaded();
         }

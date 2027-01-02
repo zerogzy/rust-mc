@@ -14,7 +14,22 @@ use crate::interact::Event;
 use crate::options::{SND_BLOCK, SND_NEUTRAL, SND_PLAYER, SND_WEATHER};
 use crate::sound::Sounds;
 
+/// 捡走的那一个，和还留在世界里的叠球分开。
+pub struct OrbCopy {
+    pub by: u32,
+    pub orb: sim::orb::Orb,
+    life: u8,
+}
+
+impl OrbCopy {
+    pub fn pos(&self, target: DVec3, pt: f32) -> DVec3 {
+        let t = (self.life as f64 + pt as f64) / 3.0;
+        self.orb.pos.lerp(target, t * t)
+    }
+}
+
 pub struct Fx {
+    pub orb_copies: Vec<OrbCopy>,
     pub world: World,
     pub sounds: Sounds,
     pub lids: crate::lids::Lids,
@@ -36,7 +51,7 @@ fn center(p: IVec3) -> Vec3 {
 
 impl Fx {
     pub fn new(sounds: Sounds) -> Self {
-        Self { world: World::new(), sounds, lids: Default::default(), flushed: Vec::new(), iewire: Default::default(), streams: Default::default(), steps: Steps::default(), digs: Vec::new() }
+        Self { orb_copies: Vec::new(), world: World::new(), sounds, lids: Default::default(), flushed: Vec::new(), iewire: Default::default(), streams: Default::default(), steps: Steps::default(), digs: Vec::new() }
     }
 
     /// 换世界：清掉实体和没放完的音效。
@@ -44,6 +59,7 @@ impl Fx {
         self.world = World::new();
         self.lids = Default::default();
         self.flushed.clear();
+        self.orb_copies.clear();
         self.steps = Steps::default();
         self.digs.clear();
         self.streams.reset(&self.sounds);
@@ -223,6 +239,19 @@ impl Fx {
         let sounds = &mut self.sounds;
         for h in self.steps.after_move(w, p, moved, || sounds.rand()) {
             self.sounds.play(SND_PLAYER, h.sound, Some(p.pos.as_vec3()), h.volume, h.pitch);
+        }
+    }
+
+    /// 捡走一个球的声音和三刻的飞行动画，两种连接都按收到的包来。
+    pub fn picked_orbs(&mut self, takes: &mut Vec<(sim::orb::Orb, u32)>) {
+        self.orb_copies.retain_mut(|c| {
+            c.life += 1;
+            c.life < 3
+        });
+        for (orb, by) in takes.drain(..) {
+            let (a, b) = (self.sounds.rand(), self.sounds.rand());
+            self.sounds.play(SND_PLAYER, "entity.experience_orb.pickup", Some(orb.pos.as_vec3()), 0.1, (a - b) * 0.35 + 0.9);
+            self.orb_copies.push(OrbCopy { by, orb, life: 0 });
         }
     }
 
