@@ -14,6 +14,7 @@ struct Push { mat: mat4x4<f32>, atlas: vec4<f32> }
 @group(0) @binding(1) var<storage, read> bones: array<Bone>;
 @group(0) @binding(2) var skins: texture_2d<f32>;
 @group(0) @binding(3) var samp: sampler;
+@group(0) @binding(4) var gui_atlas: texture_2d<f32>; // //!glint
 var<immediate> push: Push;
 
 struct VOut {
@@ -26,6 +27,7 @@ struct VOut {
     @location(5) near: vec3<f32>,
     @location(6) far: vec3<f32>,
     @location(7) @interpolate(flat) hole: u32,
+    @location(8) foil_uv: vec2<f32>,
 }
 struct GOut {
     @location(0) albedo: vec4<f32>,
@@ -54,6 +56,10 @@ fn vs_main(@location(0) pos: vec3<f32>, @location(1) uv: vec2<f32>, @location(2)
     o.light = mob.uv_light.zw;
     o.tint = mob.tint;
     o.glow = mob.info.y;
+    if o.glow == 2u || o.glow == 3u {
+        let size = vec2(64.0, select(32.0, 64.0, o.glow == 3u));
+        o.foil_uv = glint_uv(uv / size * 0.16, push.atlas.z);
+    }
     return o;
 }
 
@@ -88,7 +94,11 @@ fn fs_main(v: VOut) -> GOut {
         }
     }
     var o: GOut;
-    o.albedo = vec4(to_linear(mix(to_srgb(c.rgb) * v.tint.rgb, select(vec3(1.0, 0.0, 0.0), vec3(1.0), v.tint.w < 0.0), abs(v.tint.w))), 1.0);
+    var rgb = mix(to_srgb(c.rgb) * v.tint.rgb, select(vec3(1.0, 0.0, 0.0), vec3(1.0), v.tint.w < 0.0), abs(v.tint.w));
+    if v.glow == 2u || v.glow == 3u {
+        rgb += glint_rgb(gui_atlas, v.foil_uv, true);
+    }
+    o.albedo = vec4(to_linear(rgb), 1.0);
     o.normal = vec4(normalize(v.normal) * 0.5 + 0.5, 1.0);
     o.light = vec4(v.light, 1.0, select(0.5, 0.1, v.glow == 1u));
     return o;

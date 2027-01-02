@@ -190,10 +190,11 @@ try {
         $data = @('crates/client/testdata', 'crates/shaderpack/tests/data', 'crates/world/tests/data/structures-pack')
         $data = @($data | Where-Object { git -C $root ls-tree --name-only $Commit -- $_ })
         $zip = "$part\data.zip"
-        git -C $root archive --format=zip -o $zip $Commit -- shaders rules @data
-        if ($LASTEXITCODE -ne 0) { Stop-Fetch "从提交 $Commit 里取 shaders、rules 失败" }
+        git -C $root archive --format=zip -o $zip $Commit -- shaders @data
+        if ($LASTEXITCODE -ne 0) { Stop-Fetch "从提交 $Commit 里取着色器和测试数据失败" }
         Expand-Archive -LiteralPath $zip -DestinationPath $part
         Remove-Item -LiteralPath $zip
+        & "$PSScriptRoot/export-rules.ps1" -Root $root -Commit $Commit -Destination $part
         Copy-Item -LiteralPath "$root\shaders\vanilla" -Destination "$part\shaders\vanilla" -Recurse
         # 都齐了才换成正式的名字，半途失败不会留下看着能用的目录
         Move-Item -LiteralPath $part -Destination $dir

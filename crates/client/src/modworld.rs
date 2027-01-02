@@ -131,6 +131,14 @@ impl WorldGraphics for ModWorld<'_> {
         }
     }
 
+    fn armor_foil_face(&mut self, q: &modapi::client::baked::WorldQuad) {
+        let first = self.verts.solid.len();
+        self.face(q);
+        for v in &mut self.verts.solid[first..] {
+            v.info[2] |= 512;
+        }
+    }
+
     fn face(&mut self, q: &modapi::client::baked::WorldQuad) {
         let Mode::Layer = self.mode else { return };
         let normal = (q.corners[1] - q.corners[0]).cross(q.corners[2] - q.corners[0]).normalize_or(glam::Vec3::Y).to_array();
