@@ -5381,7 +5381,9 @@ name = "waddles"
 version = "0.1.3"
 dependencies = [
  "assets",
+ "audio",
  "modapi",
+ "modjar",
  "modtest",
  "serde_json",
  "world",
