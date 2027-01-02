@@ -10,12 +10,15 @@ struct Params {
     size: vec4<f32>,
     // x,y = 模糊方向，z = 半径
     blur: vec4<f32>,
+    rect: vec4<f32>,
+    color: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> p: Params;
 @group(0) @binding(1) var src: texture_2d<f32>;
 @group(0) @binding(2) var pano: texture_cube<f32>;
 @group(0) @binding(3) var samp: sampler;
+@group(0) @binding(4) var atlas: texture_2d<f32>;
 
 fn to_srgb(c: vec3<f32>) -> vec3<f32> {
     let x = clamp(c, vec3(0.0), vec3(1.0));
@@ -36,7 +39,12 @@ fn vs_main(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
 // 线性的最终画面 → sRGB 数值。
 @fragment
 fn fs_scene(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
-    return vec4(to_srgb(textureLoad(src, vec2<i32>(pos.xy), 0).rgb), 1.0);
+    var world = to_srgb(textureLoad(src, vec2<i32>(pos.xy), 0).rgb);
+    if p.rect.z > 0.0 {
+        let at = vec2<i32>(p.rect.xy + pos.xy * p.size.xy * p.rect.zw);
+        world *= 1.0 - textureLoad(atlas, at, 0).a * p.color.rgb;
+    }
+    return vec4(world, 1.0);
 }
 
 @fragment

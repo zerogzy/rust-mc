@@ -296,6 +296,10 @@ impl Level {
         self.save = Some(sv);
     }
 
+    pub(crate) fn saving_flag(&self) -> Arc<std::sync::atomic::AtomicBool> {
+        self.save.as_ref().map(Save::saving_flag).unwrap_or_default()
+    }
+
     /// 上一次存盘有没有没写成的。
     pub fn save_failed(&mut self) -> bool {
         self.save.as_mut().is_some_and(|s| {

@@ -73,6 +73,7 @@ impl Gui {
                     }
                 }
                 (_, CAMERA_OVERLAYS) => {
+                    self.camera_layer = !hidden;
                     if !spectator && !s.sleep.in_bed {
                         self.screen_effects(cv, p, s.first_person, s.hidden);
                     }

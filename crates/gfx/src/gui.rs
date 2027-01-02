@@ -41,6 +41,8 @@ pub struct AtlasUpload {
 
 #[derive(Default)]
 pub struct GuiDraw {
+    /// 暗角图集位置与尺寸，以及乘色强度。宽为零表示关闭。
+    pub vignette: [[f32; 4]; 2],
     /// 三角形列表（每个四边形 6 个顶点）。
     pub verts: Vec<GuiVertex>,
     pub uploads: Vec<AtlasUpload>,

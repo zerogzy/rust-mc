@@ -3,6 +3,9 @@
 
 @group(0) @binding(0) var src: texture_2d<f32>;
 @group(0) @binding(1) var ui: texture_2d<f32>;
+@group(0) @binding(2) var atlas: texture_2d<f32>;
+struct Vignette { rect: vec4<f32>, color: vec4<f32> }
+var<immediate> vignette: Vignette;
 
 fn to_srgb(c: vec3<f32>) -> vec3<f32> {
     let x = clamp(c, vec3(0.0), vec3(1.0));
@@ -26,10 +29,16 @@ fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let c = textureLoad(src, p, 0).rgb;
     let u = textureLoad(ui, p, 0);
     // 只加亮的（反胃的绿）alpha 是 0，颜色不是
-    if all(u <= vec4(0.0)) {
+    if vignette.rect.z == 0.0 && all(u <= vec4(0.0)) {
         return vec4(c, 1.0);
     }
-    return vec4(to_linear(u.rgb + to_srgb(c) * (1.0 - u.a)), 1.0);
+    var world = to_srgb(c);
+    if vignette.rect.z > 0.0 {
+        let uv = pos.xy / vec2<f32>(textureDimensions(src));
+        let at = vec2<i32>(vignette.rect.xy + uv * vignette.rect.zw);
+        world *= 1.0 - textureLoad(atlas, at, 0).a * vignette.color.rgb;
+    }
+    return vec4(to_linear(u.rgb + world * (1.0 - u.a)), 1.0);
 }
 
 // 源已经是 sRGB 数值（菜单背景）。

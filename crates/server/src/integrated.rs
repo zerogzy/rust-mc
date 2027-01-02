@@ -7,7 +7,7 @@ use std::any::Any;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -121,6 +121,7 @@ enum Order {
 
 /// 服务端线程的句柄。丢掉等于 [`Self::close`]。
 pub struct IntegratedServer {
+    saving: Arc<AtomicBool>,
     orders: Sender<Order>,
     thread: Option<JoinHandle<()>>,
     load: Load,
@@ -156,7 +157,7 @@ impl IntegratedServer {
             .map_err(|e| format!("服务端的线程起不来：{e}"))?;
         let first = opened.recv().unwrap_or_else(|_| Err("开世界时出错了，见日志".into()));
         match first {
-            Ok(First { connection, extras, load, terrain, seed, name }) => Ok(Started { server: IntegratedServer { orders, thread: Some(thread), load }, connection, extras, terrain, seed, name }),
+            Ok(First { connection, extras, saving, load, terrain, seed, name }) => Ok(Started { server: IntegratedServer { orders, thread: Some(thread), saving, load }, connection, extras, terrain, seed, name }),
             Err(why) => {
                 let _ = thread.join();
                 Err(why)
@@ -172,6 +173,10 @@ impl IntegratedServer {
     /// 本地玩家发了包，叫它马上办，不等下一刻。每帧发完一次调一次就够。
     pub fn wake(&self) {
         self.order(Order::Wake);
+    }
+
+    pub fn saving(&self) -> bool {
+        self.saving.load(Ordering::Relaxed)
     }
 
     /// 最近一刻平均花多少纳秒、强制加载着几个区块。不等服务端，一帧里随便调。
@@ -226,6 +231,7 @@ impl Drop for IntegratedServer {
 }
 
 struct First {
+    saving: Arc<AtomicBool>,
     connection: ClientConnection,
     extras: Receiver<Extras>,
     load: Load,
@@ -271,7 +277,7 @@ impl World {
         let edits: Vec<_> = level.edit.store.edits().iter().map(|(c, e)| (*c, e.clone())).collect();
         let _ = extras.send(Extras { edits, ..Default::default() });
         let load = Load::default();
-        let first = First { connection, extras: inlet, load: load.clone(), terrain: level.edit.store.terrain().clone(), seed: level.seed(), name: level.name().into() };
+        let first = First { saving: level.saving_flag(), connection, extras: inlet, load: load.clone(), terrain: level.edit.store.terrain().clone(), seed: level.seed(), name: level.name().into() };
         Ok((World { load, level, server, extras, window: None, edits_at: Instant::now(), wires: 0, asked: false, paused: false, save_failed: false }, first))
     }
 

@@ -2016,6 +2016,15 @@ impl App {
         self.check_screen();
         self.check_death();
         if let Some(g) = self.gui.as_mut() {
+            if self.camera.game.ticks > ticks_before {
+                let p = &self.camera.game.player;
+                let eye = (self.camera.camera_feet() + glam::DVec3::Y * p.eye_height_target() as f64).floor().as_ivec3();
+                let (s, b) = self.streamer.light_at(eye.x, eye.y, eye.z);
+                let raw = s.saturating_sub(self.camera.game.lv.sky_darken()).max(b);
+                for _ in ticks_before..self.camera.game.ticks {
+                    g.vignette.tick(raw);
+                }
+            }
             for _ in ticks_before..self.camera.game.ticks {
                 g.tick(self.camera.game.inv.selected_stack());
                 g.bars.recent.tick(&self.camera.game.player);
@@ -4198,6 +4207,7 @@ impl App {
                 let p = &self.camera.game.player;
                 let creative = p.mode == GameMode::Creative;
                 let spectator = p.mode == GameMode::Spectator;
+                g.camera_layer = false;
                 g.attack = hud_options::Attack::read(&self.camera, self.options.attack_indicator % 3);
                 if let Some((_, env)) = scene.as_mut() {
                     env.attack_indicator = g.attack.cross();
@@ -4225,6 +4235,9 @@ impl App {
                     {
                         gui::hudwalk::hide_crosshair(&mut env.attrs[11][3]);
                     }
+                }
+                if self.in_world && !walk {
+                    g.camera_layer = !self.hide_gui;
                 }
                 if self.in_world && !walk && !spectator && self.camera.game.sleep.is_none() {
                     g.screen_effects(&mut cv, p, self.camera.camera_type == camera::CameraType::FirstPerson, self.hide_gui);
@@ -4343,6 +4356,15 @@ impl App {
                     self.ui.render_post(bus, g, &mut cv, pt);
                 }
                 let mut out = gfx::GuiDraw::default();
+                if self.in_world && g.camera_layer && self.options.vignette {
+                    let p = &self.camera.game.player;
+                    let pos = self.camera.camera_feet();
+                    let warning = p.border.warning(p.border.bounds().distance(pos.x, pos.z));
+                    let [r, gb, _] = g.vignette.color(self.options.vignette, warning);
+                    if let Some(t) = g.tex("misc/vignette") {
+                        out.vignette = [[t.x as f32, t.y as f32, t.w as f32, t.h as f32], [r, gb, gb, 0.0]];
+                    }
+                }
                 let loading = self.loading.is_some();
                 if loading {
                     // 世界已经在画了，加载画面盖着全景图，抬头显示不能露出来
@@ -4369,6 +4391,13 @@ impl App {
                     }
                     self.ui.render_post(bus, g, &mut cv, pt);
                 }
+                let single = if self.in_world {
+                    self.camera.local.beside.as_ref().map(|b| b.saving()).or_else(|| self.save.as_ref().map(|s| s.saving()))
+                } else {
+                    None
+                };
+                let alpha = g.saving.frame(dt, single, self.options.show_autosave_indicator);
+                g.draw_saving(&mut cv, alpha);
                 if self.in_world && !self.hide_gui {
                     g.draw_toasts(&mut cv);
                 }

@@ -94,7 +94,7 @@ struct Blit {
 impl Blit {
     /// 把第 `src` 个来源拷满 `view`（交换链的图），再在同一遍里画 `more`。
     #[allow(clippy::too_many_arguments)]
-    unsafe fn record(&self, dev: &ash::Device, cmd: vk::CommandBuffer, view: vk::ImageView, extent: vk::Extent2D, src: usize, pipeline: vk::Pipeline, more: &mut dyn FnMut()) {
+    unsafe fn record(&self, dev: &ash::Device, cmd: vk::CommandBuffer, view: vk::ImageView, extent: vk::Extent2D, src: usize, pipeline: vk::Pipeline, vignette: [[f32; 4]; 2], more: &mut dyn FnMut()) {
         let area = vk::Rect2D { offset: vk::Offset2D::default(), extent };
         let c = [vk::RenderingAttachmentInfo::default()
             .image_view(view)
@@ -107,6 +107,7 @@ impl Blit {
             dev.cmd_set_scissor(cmd, 0, &[area]);
             dev.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::GRAPHICS, pipeline);
             dev.cmd_bind_descriptor_sets(cmd, vk::PipelineBindPoint::GRAPHICS, self.layout, 0, &[self.sets[src]], &[]);
+            dev.cmd_push_constants(cmd, self.layout, vk::ShaderStageFlags::FRAGMENT, 0, &std::mem::transmute::<[[f32; 4]; 2], [u8; 32]>(vignette));
             dev.cmd_draw(cmd, 3, 1, 0, 0);
             more();
             dev.cmd_end_rendering(cmd);
@@ -456,7 +457,7 @@ impl Renderer {
         )?;
         unsafe {
             let scene = [(hdr[0].view, vk::ImageLayout::GENERAL), (hdr[1].view, vk::ImageLayout::GENERAL), (albedo.view, vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)];
-            let menu = self.backdrop.resize(&self.gpu, e, scene)?;
+            let menu = self.backdrop.resize(&self.gpu, e, scene, self.gui.atlas_view())?;
             let srcs = [scene[0], scene[1], scene[2], (menu, vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)];
             for (set, (view, layout)) in self.blit.sets.iter().zip(srcs) {
                 let ii = [vk::DescriptorImageInfo { sampler: vk::Sampler::null(), image_view: view, image_layout: layout }];
@@ -469,7 +470,12 @@ impl Renderer {
         let ui_view = self.gui.resize(&self.gpu, e)?;
         unsafe {
             let ii = [vk::DescriptorImageInfo { sampler: vk::Sampler::null(), image_view: ui_view, image_layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL }];
+            let atlas = [vk::DescriptorImageInfo::default().image_view(self.gui.atlas_view()).image_layout(vk::ImageLayout::GENERAL)];
             for set in self.blit.sets {
+                self.gpu.device.update_descriptor_sets(
+                    &[vk::WriteDescriptorSet::default().dst_set(set).dst_binding(2).descriptor_type(vk::DescriptorType::SAMPLED_IMAGE).image_info(&atlas)],
+                    &[],
+                );
                 self.gpu.device.update_descriptor_sets(
                     &[vk::WriteDescriptorSet::default().dst_set(set).dst_binding(1).descriptor_type(vk::DescriptorType::SAMPLED_IMAGE).image_info(&ii)],
                     &[],
@@ -835,11 +841,11 @@ impl Renderer {
                 let drawing = (vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL, vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT, vk::AccessFlags2::COLOR_ATTACHMENT_WRITE);
                 image_barrier(&dev, cmd, image, held, drawing);
                 held = drawing;
-                self.blit.record(&dev, cmd, view, extent, src, pipeline, &mut || ());
+                self.blit.record(&dev, cmd, view, extent, src, pipeline, Default::default(), &mut || ());
                 self.bare.pending = Some(copy_out(&self.gpu, cmd, image, extent, fi, &mut held)?);
             }
             let behind = if let Some(b) = &gui.backdrop {
-                self.backdrop.record(&dev, cmd, fi, extent, b, src, &self.gui, gui.behind);
+                self.backdrop.record(&dev, cmd, fi, extent, b, src, &self.gui, gui.behind, gui.vignette);
                 (src, pipeline) = (3, self.blit.menu);
                 gui.behind
             } else {
@@ -856,7 +862,7 @@ impl Renderer {
                 (vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL, vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT, vk::AccessFlags2::COLOR_ATTACHMENT_WRITE),
             );
             let panel = &mut self.ui;
-            self.blit.record(&dev, cmd, view, extent, src, pipeline, &mut || {
+            self.blit.record(&dev, cmd, view, extent, src, pipeline, gui.vignette, &mut || {
                 if let Some(u) = &ui {
                     let _ = panel.cmd_draw(cmd, extent, u.pixels_per_point, &u.primitives);
                 }
@@ -982,14 +988,20 @@ fn create_blit(gpu: &Gpu, color_format: vk::Format) -> Result<Blit, vk::Result> 
                 .descriptor_type(vk::DescriptorType::SAMPLED_IMAGE)
                 .descriptor_count(1)
                 .stage_flags(vk::ShaderStageFlags::FRAGMENT),
+            vk::DescriptorSetLayoutBinding::default()
+                .binding(2)
+                .descriptor_type(vk::DescriptorType::SAMPLED_IMAGE)
+                .descriptor_count(1)
+                .stage_flags(vk::ShaderStageFlags::FRAGMENT),
         ];
         let set_layout = dev.create_descriptor_set_layout(&vk::DescriptorSetLayoutCreateInfo::default().bindings(&bindings), None)?;
         let pool = dev.create_descriptor_pool(
-            &vk::DescriptorPoolCreateInfo::default().max_sets(4).pool_sizes(&[vk::DescriptorPoolSize { ty: vk::DescriptorType::SAMPLED_IMAGE, descriptor_count: 8 }]),
+            &vk::DescriptorPoolCreateInfo::default().max_sets(4).pool_sizes(&[vk::DescriptorPoolSize { ty: vk::DescriptorType::SAMPLED_IMAGE, descriptor_count: 12 }]),
             None,
         )?;
         let s = dev.allocate_descriptor_sets(&vk::DescriptorSetAllocateInfo::default().descriptor_pool(pool).set_layouts(&[set_layout; 4]))?;
-        let layout = dev.create_pipeline_layout(&vk::PipelineLayoutCreateInfo::default().set_layouts(&[set_layout]), None)?;
+        let push = [vk::PushConstantRange::default().stage_flags(vk::ShaderStageFlags::FRAGMENT).size(32)];
+        let layout = dev.create_pipeline_layout(&vk::PipelineLayoutCreateInfo::default().set_layouts(&[set_layout]).push_constant_ranges(&push), None)?;
         let code = ash::util::read_spv(&mut std::io::Cursor::new(&include_bytes!(concat!(env!("OUT_DIR"), "/blit.spv"))[..])).expect("SPIR-V");
         let module = dev.create_shader_module(&vk::ShaderModuleCreateInfo::default().code(&code), None)?;
         let pipeline = fullscreen_pipeline(gpu, module, c"fs_main", layout, color_format)?;
