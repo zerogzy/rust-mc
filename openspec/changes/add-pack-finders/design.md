@@ -47,12 +47,19 @@ pub trait PackFiles: Send + Sync {
     fn read_overlay(&self, overlay: &str, name: &str) -> Option<Vec<u8>> {
         self.read(&format!("{overlay}/{name}"))
     }
+    /// 叠加层 `overlay` 里的全部文件，名字相对叠加层的根，按名字排好。
+    fn names_overlay(&self, overlay: &str) -> Vec<String> {
+        let root = format!("{overlay}/");
+        self.names().iter().filter_map(|n| n.strip_prefix(&root)).map(str::to_owned).collect()
+    }
 }
 
 /// 一个包在哪。
 #[derive(Clone)]
 pub enum PackAt { Path(PathBuf), Files(Arc<dyn PackFiles>) }
 ```
+
+`names_overlay` 给列命名空间用（D6）：叠加层里有什么不能从 `names()` 推，`JarDir` 的叠加层不在它自己的目录下面（D2）。
 
 `world` 转手导出。下面这些从 `PathBuf` 换成 `PackAt`：`GeneratorContext.packs`、`world::vanilla::structures::load` 和它的缓存键、`save::terrain`、`stems::{stems, build}`、`Here.packs`、`Packs::paths()`。`server::world::session::Config.extra_packs`（命令行给的）还是路径，在 `prepare` 里转。
 
@@ -66,7 +73,7 @@ pub enum PackAt { Path(PathBuf), Files(Arc<dyn PackFiles>) }
 
 `crates/modjar` 加 `finders.rs`：
 
-- `JarDir`：拿着 `Arc<ModJar>` 和目录。照 `JarContentsPackResources.JarContentsResourcesSupplier`：去掉末尾的斜杠，目录后面必须跟 `/` 才算里面的文件（`packs/a` 不含 `packs/ab/`）。叠加层照它的 `openResources` 从 **jar 的根目录**开（`new JarContentsPackResources(locationInfo, contents, s)`，没有带上前缀），所以 `read_overlay` 单独写。这是 NeoForge 的行为，照搬。
+- `JarDir`：拿着 `Arc<ModJar>` 和目录。照 `JarContentsPackResources.JarContentsResourcesSupplier`：去掉末尾的斜杠，再照 `FileUtil.normalizeResourcePath` 规范化（`\` 换成 `/`，合并连着的斜杠，去掉 `.` 段，消掉 `x/..`），所以 `packs//a`、`./packs/a`、`packs/x/../a` 都是 `packs/a`；包的编号照登记时写的，不规范化。往上越出根目录的（`../a`）那边是空指针，这里写警告、当空目录，接着因为没有 `pack.mcmeta` 算坏包，一样失败。目录后面必须跟 `/` 才算里面的文件（`packs/a` 不含 `packs/ab/`）。叠加层照它的 `openResources` 从 **jar 的根目录**开（`new JarContentsPackResources(locationInfo, contents, s)`，没有带上前缀），所以 `read_overlay`、`names_overlay` 都单独写，读和列的是同一个目录。这是 NeoForge 的行为，照搬。
 - `GeneratedPack`：名字 → 字节。`GeneratedPack::new(name).with("data/…", bytes)`，交出去以后不能改。名字里有空段、`.`、`..`、`\`、`:` 的不收、写警告，和 `assets::packs::Source::read` 现在的检查一样。
 
 `Jars.jars` 从 `Vec<ModJar>` 换成 `Vec<Arc<ModJar>>`：`JarDir` 要拿着 jar，而测试里的 jar 表不是 `'static`。启动时改名（`ModJar::rename`）在分享出去之前，用 `Arc::get_mut`。
@@ -104,7 +111,14 @@ r.add_pack_finders(|ev: &mut AddPackFinders| {
 
 **命名空间**：`add_pack_finders` 的命名空间不是装着的模组时，`discover` 返回 `Err`，和坏包走同一条路（D9）。启动时数据包在 `build_all_in` 里列，资源包在客户端 `hooks::load` 的末尾列（专用服务器不列资源包，26.3 也不发），都是启动失败。是装着的模组但没有 jar 的，写警告、没有这个包（`mod-resources`「jar 缺了或者版本不对」现有的规矩）：NeoForge 的模组一定有 jar，没有这种情况，不算坏包。jar 在、里面没有那个目录的是坏包。
 
-**`pack.mcmeta`**：`ModPack::new` 读它，和 `assets::packs::Pack::open` 用同一个读法，资源包、数据包一样查。没有这个文件、不是 JSON、没有 `pack.description`、`overlays` 段写错的是 `Err`，都是 26.3 `Pack.readPackMetadata` 返回 `null` 的情况。`features` 段写错那边也是 `null`，引擎没有特性开关、不读这一段，不查。格式字段不对只影响资源包的"不兼容"（`assets::packs` 现有的判断，26.3 改用 `FALLBACK_TYPE` 只读说明）；数据包的格式引擎现在不查，不加。
+**`pack.mcmeta`**：`ModPack::new` 读它，和 `assets::packs::Pack::open` 用同一个读法（挪到 `modjar`，`assets` 依赖它），资源包、数据包查的东西一样，格式的两个数按 `PackType` 给，`pack`、`overlays` 两段都用这一种的：
+
+| | 资源包 | 数据包 | 26.3 |
+| --- | --- | --- | --- |
+| 现在的格式 | 97.1 | 121.0 | `SharedConstants` 的 `RESOURCE_PACK_FORMAT_*`、`DATA_PACK_FORMAT_*` |
+| 最后一个没有小号的格式 | 64 | 81 | `PackFormat.lastPreMinorVersion` |
+
+现在 `assets::packs` 里写死的 `CURRENT`、`LAST_PRE_MINOR` 是资源包的，不能拿去查数据包：数据包的叠加层只写 `"formats": [48, 81]` 在 26.3 合法，按 64 查会报少了 `min_format`，好包变成坏包、启动失败。没有这个文件、不是 JSON、没有 `pack.description`、`overlays` 段写错的是 `Err`，都是 26.3 `Pack.readPackMetadata` 返回 `null` 的情况。`features` 段写错那边也是 `null`，引擎没有特性开关、不读这一段，不查。`pack` 段的格式字段不对只影响资源包的"不兼容"（`assets::packs` 现有的判断，26.3 改用 `FALLBACK_TYPE` 只读说明）；数据包兼不兼容引擎现在不查，不加。
 
 ### D4 启动时的表读一直启用的数据包
 
@@ -153,7 +167,7 @@ r.add_pack_finders(|ev: &mut AddPackFinders| {
   服务器的包装不上时照旧先只去掉它，算退过一次。启动时 `Quit`、`Title` 都是启动失败：26.3 的 `Title` 在启动时会停在没有资源的标题画面，设置已经清空，下次启动就是 `Quit`，这里少绕一圈。找不到、打不开官方 jar 不算包装不上，照旧。
 - 服务器要的包照旧放在 `above` 的最前面。26.3 它是固定在最上的（`DownloadedPackSource`），结果一样。
 
-`Selection::lang` 现在只看 `minecraft` 和装着的模组的命名空间，改成看每个包自己有的命名空间（`PackResources.getNamespaces`）。文件夹和 zip 里的包一起改，列命名空间要读一遍目录，只在装载时做。
+`Selection::lang` 现在只看 `minecraft` 和装着的模组的命名空间，改成看每个包自己有的命名空间（`PackResources.getNamespaces`）：包的根目录（`names()`）和每个用得上的叠加层（`names_overlay()`）取并集，照 `OverlayedPackResources.getNamespaces`，只在叠加层里有的命名空间也算。直接放在 `assets/` 下的文件不算命名空间，不合格的写警告、跳过。文件夹和 zip 里的包一起改，列命名空间要读一遍目录，只在装载时做。
 
 `bones.rs`、`modmobs.rs` 读 `minecraft` 以外的贴图时直接问 jar 表，绕过了资源包，改成走 `packs::active().read`。
 
@@ -169,7 +183,7 @@ NeoForge 26.3（`reference/NeoForge-26.3`）：
 
 原版 26.3（`reference/原版源码-26.3`，`net/minecraft/` 下）：
 
-- `server/packs/repository/`：`Pack`（`readMetaAndCreate`、`Position.insert`）、`PackRepository`（`discoverAvailable`、`rebuildSelected`）、`PackSource`、`RepositorySource`；`server/packs/PackLocationInfo`、`PackSelectionConfig`。
+- `server/packs/repository/`：`Pack`（`readMetaAndCreate`、`Position.insert`）、`PackRepository`（`discoverAvailable`、`rebuildSelected`）、`PackSource`、`RepositorySource`；`server/packs/` 的 `PackLocationInfo`、`PackSelectionConfig`、`OverlayedPackResources`（`getNamespaces`）、`OverlayMetadataSection`、`metadata/pack/PackFormat`；`util/FileUtil.normalizeResourcePath`。
 - `server/MinecraftServer.configurePackRepository`、`server/commands/{DataPackCommand,ReloadCommand}`。
 - `server/packs/resources/FallbackResourceManager`（`listResources`、`listResourceStacks`）、`tags/TagLoader`。
 - `client/gui/screens/packs/PackSelectionModel`、`client/Options`（`updateResourcePacks`、`loadSelectedResourcePacks`）、`client/Minecraft`（`clearResourcePacksOnError`、`rollbackResourcePacks`）。

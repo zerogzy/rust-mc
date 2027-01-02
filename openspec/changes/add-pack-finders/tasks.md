@@ -13,7 +13,8 @@
 - [ ] 1.3 列出断言了旧形状的测试和调用处：传 `&[PathBuf]` 当包列表的（`sim/tests/scenario/{commands_structure,commands_terrain_edit}.rs`、`world/tests/integration/jar_vanilla_structures.rs`、`world/tests/scenario/{vanilla_structures,vanilla_structures_data,vanilla_structures_save,structure_search}.rs`、`world/src/bin/bench_structures.rs`、`game/tests/scenario/vanilla_spawn.rs`、`mods/vanilla_extra/tests/scenario/{jar_structure_sets,villages_jar}.rs`、`client/src/bench_view.rs`、`stems.rs` 和 `recipe.rs` 的单元测试）；动 `jars.jars` 的（`modjar/src/lib.rs`、`modload/src/lib.rs`、`jvmbridge/src/lib.rs`、`sim/tests/jar_recipes_loot.rs`）。再搜一遍 `crates mods` 补全，只改写法、不改断言。验证：清单在 `review.md` 里；`git diff` 的测试文件里没有改掉的期望值。Horizon：没有合适的，是本仓库的调用处。
 - [ ] 1.4 实现 design.md D1、D2：三个读包的地方各加一种来源，`PathBuf` 换成 `PackAt`，`Jars.jars` 换成 `Arc<ModJar>`。本组没有规格场景，不写场景测试：只换读法，行为由现有的场景守着。单元测试：
   - `packs/a` 不含 `packs/ab/`，末尾几个斜杠一样，jar 里没有这个目录时是空的；
-  - 叠加层从 jar 的根目录读，`GeneratedPack` 的叠加层从自己的根目录读；
+  - 目录名 `packs//a`、`./packs/a`、`packs/x/../a` 和 `packs/a` 读出来一样，`../a` 是空的、有警告；
+  - 叠加层从 jar 的根目录读，`GeneratedPack` 的叠加层从自己的根目录读；`names_overlay` 列出来的每个名字 `read_overlay` 都读得到，jar 里 `packs/a/layer/` 下面的不在里面；
   - 不合格的名字（`..`、空段、`\`、`:`）不收；
   - 同样内容的目录、zip、`GeneratedPack` 读出来一样，地形指纹一样，改一个字节就不一样；
   - 两个内容相同的 `GeneratedPack` 是同一个缓存键，改了内容的不是；同样的包开两次，结构只读一次。
@@ -24,7 +25,7 @@
 
 ## 2. 登记和列包
 
-- [ ] 2.1 写接口（design.md D3）：`PackType`、`PackSource`、`Position`、`SelectionConfig`、`LocationInfo`、`ModPack`、`PackError`、`RepositorySource`（交出的是 `Result<ModPack, PackError>`）、`AddPackFinders`、`Finders`（`discover` 返回 `Result`）、`Registrar::add_pack_finders`，`modapi` 转手导出。测试模组 `modtest/src/testpacks.rs`：`MOD`（`rmc_test_p`）、`with(finder, f)`、现场拼 jar 的 `Jar`、按次数换内容的来源（前几次好、以后坏），它不登记内容、不进 `OWN_MODS`。测试模组是工具，不写场景测试。验证：`cargo check --workspace --all-targets` 通过；`testpacks` 有一条单元测试，两个线程各登记各的，互不影响。Horizon：`horizon-mod-vocab/src/client/pack_finders.rs`、`horizon-mod-vocab/src/hooks/add_pack_finders.rs`。
+- [ ] 2.1 写接口（design.md D3）：`PackType`（带这一种的现在的格式和最后一个没有小号的格式）、`pack.mcmeta` 的读法（从 `assets::packs` 挪到 `modjar`，多一个 `PackType` 参数，资源包的结果不变）、`PackSource`、`Position`、`SelectionConfig`、`LocationInfo`、`ModPack`、`PackError`、`RepositorySource`（交出的是 `Result<ModPack, PackError>`）、`AddPackFinders`、`Finders`（`discover` 返回 `Result`）、`Registrar::add_pack_finders`，`modapi` 转手导出。测试模组 `modtest/src/testpacks.rs`：`MOD`（`rmc_test_p`）、`with(finder, f)`、现场拼 jar 的 `Jar`、按次数换内容的来源（前几次好、以后坏），它不登记内容、不进 `OWN_MODS`。测试模组是工具，不写场景测试。验证：`cargo check --workspace --all-targets` 通过；`testpacks` 有一条单元测试，两个线程各登记各的，互不影响。Horizon：`horizon-mod-vocab/src/client/pack_finders.rs`、`horizon-mod-vocab/src/hooks/add_pack_finders.rs`。
 - [ ] 2.2 派子代理按 `specs/mod-resources`「模组往包的列表里加包」和「模组加的包坏了就报错」的「启动时有坏的数据包」「怎样算坏」「jar 里没有那个目录」「来源自己挑掉」写场景测试（这一条的另外两个场景放第 4 组），放 `crates/modtest/tests/scenario/mod_resources_packs.rs`（`main.rs` 加 `mod mod_resources_packs;`）。用 `testpacks::{with, Jar}`、`GeneratedPack`、`build_all_in`、`world::log::Capture`，直接问 `Finders::discover`，都在集成这一层。「每次列包都重新问」这里问两次来源，走 `reload` 的一半和「编号相同」里 `vanilla` 还是引擎自己的一半放到第 4 组。验证：能编译，因为没有实现而失败。Horizon：`horizon-client/src/game/modding/pack_finders/tests.rs`（看它测了哪些情况）。
 - [ ] 2.3 实现和单元测试。`build_all_in` 在全部 `init` 之后先列一遍数据包，这一组只看列不列得出来，列出来的内容第 3 组才用：
   - `Position::insert` 四种组合（上下、正反）各带固定和不固定的邻居；
@@ -32,12 +33,13 @@
   - 一个来源里按编号排、来源之间按先后；
   - 引擎自己的编号（`vanilla`、`mod_data`、特性包、`file/` 开头）不收；
   - `PackSource` 五个常量的语言键和自动启用；
+  - 格式的两个数按种类给：叠加层只写 `"formats": [48, 81]` 的数据包是好的，同样的 `pack.mcmeta` 当资源包是 `Err`；只写 `[48, 82]` 的数据包是 `Err`；
   - 坏包（design.md D9）：好包、坏包、好包依次交出时整个是 `Err`；两个模组都登记时，报错写的是交出坏包的那个；坏的是资源包时数据包照列；编号是 `vanilla` 的坏包也是 `Err`，不当成撞编号；
   - `build_all_in` 碰到坏包、碰到命名空间不对的都返回 `Err`，没有装上任何全局的表。
 
-  验证：`cargo test -p modjar --lib`、`cargo test -p sim --lib` 通过；`cargo test -p modtest --test scenario -- mod_resources_packs::` 通过（本组全部场景）。Horizon：`horizon-client/src/game/modding/pack_finders/mod.rs`（`add_pack_finders`、`discover`），`horizon-client-render/src/packs/selection.rs`（`Position`、`insert`、`rebuild`）。
-- [ ] 2.4 提交前自查：每个场景有测试，注释写着「能力 / 需求 / 场景名」，没有改弱的断言。验证：`cargo test -p modjar -p sim -p modtest -p modapi --no-fail-fast` 通过；`cargo test -p sim --test scenario -- global_state::` 通过。Horizon：没有合适的，是本仓库的检查。
-- [ ] 2.5 源码对照：派只读子代理对照 `AddPackFindersEvent.java`、`ResourcePackLoader.populatePackRepository`、`Pack.java`（`readMetaAndCreate`、`Position.insert`）、`PackRepository.discoverAvailable`（连 NeoForge 的补丁）、`PackSource.java`、`FolderRepositorySource.java`（玩家的坏包为什么不失败），并把 design.md D9 第一张表逐行核对一遍。验证：`review.md` 有意见和处理，有意不照搬的对得上 design.md D7、D9。Horizon：没有合适的，对照的是 26.3 和 NeoForge。
+  验证：`cargo test -p modjar --lib`、`cargo test -p sim --lib` 通过；`cargo test -p modtest --test scenario -- mod_resources_packs::` 通过（本组全部场景）；`cargo test -p assets --test scenario -- resource_packs::` 通过（读法挪了地方，资源包原有的场景不变）。Horizon：`horizon-client/src/game/modding/pack_finders/mod.rs`（`add_pack_finders`、`discover`），`horizon-client-render/src/packs/selection.rs`（`Position`、`insert`、`rebuild`）。
+- [ ] 2.4 提交前自查：每个场景有测试，注释写着「能力 / 需求 / 场景名」，没有改弱的断言。验证：`cargo test -p modjar -p assets -p sim -p modtest -p modapi --no-fail-fast` 通过；`cargo test -p sim --test scenario -- global_state::` 通过。Horizon：没有合适的，是本仓库的检查。
+- [ ] 2.5 源码对照：派只读子代理对照 `AddPackFindersEvent.java`、`ResourcePackLoader.populatePackRepository`、`Pack.java`（`readMetaAndCreate`、`Position.insert`）、`PackRepository.discoverAvailable`（连 NeoForge 的补丁）、`PackSource.java`、`PackFormat.java`、`OverlayMetadataSection.java`（两种包各用哪两个数）、`FolderRepositorySource.java`（玩家的坏包为什么不失败），并把 design.md D9 第一张表逐行核对一遍。验证：`review.md` 有意见和处理，有意不照搬的对得上 design.md D7、D9。Horizon：没有合适的，对照的是 26.3 和 NeoForge。
 
 ## 3. 启动时的表读一直启用的包
 
@@ -84,7 +86,7 @@
   - 「模组的资源包坏了或装不上」的 5 个也放 `scenario_resource_packs.rs`：「启动时有坏的资源包」走 `hooks::load` 末尾列包的那个函数；「打开界面时才坏」看界面交出了报错退出的 `Cmd`，存盘和退出码放到 6.1；「只有必选的包装不上」「去掉别的以后还是装不上」测 `packswap::fallback` 给的是 `Quit` 还是 `Title`、说明里的字和设置。
 
   验证：能编译，因为没有实现而失败；原有场景没动。Horizon：`horizon-client-render/src/packs/tests_selection.rs`（看它测了哪些情况）。
-- [ ] 5.3 实现 `assets` 那一半：新来源、标题、`Selection::lang` 按包自己的命名空间。单元测试：列命名空间时文件夹、zip、jar 目录、内存里的包结果一样；不合格的命名空间不算。验证：`cargo test -p assets --lib`、`cargo test -p assets --test scenario -- resource_packs::` 通过。Horizon：`horizon-assets/src/resource_source.rs`（`namespaces`）、`horizon-client-render/src/packs.rs`（`pack_for`、`read_meta`）。
+- [ ] 5.3 实现 `assets` 那一半：新来源、标题、`Selection::lang` 按包自己的命名空间，包的根目录和用得上的叠加层取并集，叠加层里的文件用 `PackFiles::names_overlay` 列（design.md D6），不从 `names()` 推。单元测试：没有叠加层时，列命名空间文件夹、zip、jar 目录、内存里的包结果一样；只在叠加层里有的命名空间，四种包都读得到它的语言文件，jar 目录的放在 jar 根目录的 `layer/` 下，放在 `packs/a/layer/` 下的不算；用不上的叠加层不算；直接放在 `assets/` 下的文件、不合格的命名空间不算。验证：`cargo test -p assets --lib`、`cargo test -p assets --test scenario -- resource_packs::` 通过。Horizon：`horizon-assets/src/resource_source.rs`（`namespaces`）、`horizon-client-render/src/packs.rs`（`pack_for`、`read_meta`）。
 - [ ] 5.4 实现名单和界面：`found`、`at_start`、`store`、`check`、`Choice`、`draw_row`。单元测试：设置里没有必选包时补在哪、`store` 没动过不写、固定位置的邻居挡住上移下移。坏包（design.md D9）：打开界面、重读文件夹、点"完成"、进出要资源包的服务器四处，`found` 是 `Err` 时都交出报错退出的 `Cmd`（或者直接设 `self.error`、`el.exit()`），设置不改；文件夹里的坏包四处都照旧。客户端 `hooks::load` 末尾列一遍资源包，列不出来（坏包、命名空间不对）就返回 `Err`，`packswap::at_start` 也往外传；单元测试：登记资源包 `nothing_here:a` 时 `hooks::load` 报错。验证：`cargo test -p client --bins -- scenario_resource_packs::` 里除了测 `fallback` 的三个都通过。Horizon：`horizon-client-render/src/packs/selection.rs`（`SelectionModel::{rebuild, can_unselect, can_move_up, can_move_down, toggle, commit}`）、`horizon-client-render/src/pack_screen.rs`（`extended_description`）。
 - [ ] 5.5 实现换不成时的退回（design.md D6 的表）：`fallback` 接进 `first_bake`、`packs_frame`、`main.rs` 启动后清设置的那一处。`Quit` 存好世界、退出码 1；`Title` 走 `close_world` 再 `Menu::say`；启动时 `first_bake` 把 `Quit`、`Title` 的说明带回主线程，开窗口时报错退出。单元测试：服务器的包装不上时先去掉它，玩家选的和必选的都留着（现有行为），接着只剩必选的又失败是 `Title`；没有必选包时和现在一样退到一个也不选，再失败是 `Keep`；说明里写着全部必选包的编号和模组；找不到官方 jar 时有必选包也不退出。验证：`cargo test -p client --bins -- scenario_resource_packs::` 通过（本能力在客户端的全部场景）。Horizon：没有合适的，它没有"只剩必选的再试一次"。
 - [ ] 5.6 `bones.rs::file`、`modmobs.rs::read_texture` 改走 `packs::active().read`；单元测试：资源包里有同名贴图时读到包里的，没有时读 jar 的。验证：`cargo test -p client --bins` 通过。Horizon：没有合适的，是本引擎的读法。
