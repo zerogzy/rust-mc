@@ -1,3 +1,6 @@
+//! 移植 Horizon 833aa39ae，crates/horizon-gameplay/src/commands/forceload.rs 和
+//! crates/horizon-client/src/game/administration/commands/command_host/forceload.rs。
+//! 用命令源的维度名反馈，强制票仍按执行世界保存。
 //! `forceload`：强制加载的区块，照抄原版 26.3 `ForceLoadCommand`（openspec 变更 commands-world）。记在 `Level::forceloads`。
 
 use super::Res;
@@ -10,7 +13,6 @@ use crate::hooks::command::{PermissionLevel, Text};
 
 /// 一次最多几个区块。
 const MOST: i64 = 256;
-const HERE: &str = "minecraft:overworld";
 
 pub fn node() -> Node {
     let area = |f| arg("from", Ty::ColumnPos).run(f).then(arg("to", Ty::ColumnPos).run(f));
@@ -30,9 +32,9 @@ fn query(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let p = a.coords("pos")?.block(s, c.host);
     let at = (p.x >> 4, p.z >> 4);
     if !c.host.level().forceloads.contains(&at) {
-        return Err(err("commands.forceload.query.failure", &[&text(at), HERE]));
+        return Err(err("commands.forceload.query.failure", &[&text(at), s.dimension.as_str()]));
     }
-    c.success(s, "commands.forceload.query.success", &[&text(at), HERE]);
+    c.success(s, "commands.forceload.query.success", &[&text(at), s.dimension.as_str()]);
     Ok(1)
 }
 
@@ -43,16 +45,16 @@ fn list(c: &mut Ctx, s: &Source, _: &Args) -> Res<i32> {
     let shown = all.iter().map(|&p| text(p)).collect::<Vec<_>>().join(", ");
     let n = all.len();
     match n {
-        0 => c.complain(s, Text::translatable("commands.forceload.added.none", &[HERE])),
-        1 => c.success(s, "commands.forceload.list.single", &[HERE, &shown]),
-        _ => c.success(s, "commands.forceload.list.multiple", &[&n.to_string(), HERE, &shown]),
+        0 => c.complain(s, Text::translatable("commands.forceload.added.none", &[s.dimension.as_str()])),
+        1 => c.success(s, "commands.forceload.list.single", &[s.dimension.as_str(), &shown]),
+        _ => c.success(s, "commands.forceload.list.multiple", &[&n.to_string(), s.dimension.as_str(), &shown]),
     }
     Ok(n as i32)
 }
 
 fn remove_all(c: &mut Ctx, s: &Source, _: &Args) -> Res<i32> {
     c.host.level_mut().forceloads.clear();
-    c.success(s, "commands.forceload.removed.all", &[HERE]);
+    c.success(s, "commands.forceload.removed.all", &[s.dimension.as_str()]);
     Ok(0)
 }
 
@@ -85,8 +87,8 @@ fn change(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     };
     match changed[..] {
         [] => return Err(err(none, &[])),
-        [one] => c.success(s, single, &[&text(one), HERE]),
-        _ => c.success(s, multiple, &[&changed.len().to_string(), HERE, &text(min), &text(max)]),
+        [one] => c.success(s, single, &[&text(one), s.dimension.as_str()]),
+        _ => c.success(s, multiple, &[&changed.len().to_string(), s.dimension.as_str(), &text(min), &text(max)]),
     }
     Ok(changed.len() as i32)
 }
