@@ -136,7 +136,17 @@ fn source_of(a: &Args) -> Option<u8> {
 fn stopsound(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let who = c.players(s, a.target("targets")?)?;
     let (source, sound) = (source_of(a), a.opt_str("sound").map(str::to_string));
-    c.host.level_mut().events.push(Event::StopSound { source, name: sound.clone() });
+    // 事件是整个世界收的，几个目标在同一个世界只发一次
+    let mut sent = Vec::new();
+    for &e in &who {
+        c.on(e, |c| {
+            let here = c.host.level().dimension;
+            if !sent.contains(&here) {
+                sent.push(here);
+                c.host.level_mut().events.push(Event::StopSound { source, name: sound.clone() });
+            }
+        })?;
+    }
     let kind = source.map(|i| Level::SOUND_SOURCES[i as usize]);
     match (kind, &sound) {
         (Some(k), Some(n)) => c.success(s, "commands.stopsound.success.source.sound", &[n, k]),

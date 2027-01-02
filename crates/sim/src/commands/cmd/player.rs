@@ -235,7 +235,8 @@ fn tp_pos(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let to = a.coords("location")?;
     let pos = to.pos(s, c.host);
     let list = c.entities_or_self(s, a, "targets")?;
-    let rot = a.opt_coords("rotation").map(|r| r.rotation(s));
+    c.all_in(c.host.level().dimension, &list)?;
+    let rot =a.opt_coords("rotation").map(|r| r.rotation(s));
     // 坐标里先俯仰后偏航
     let rel = match a.opt_coords("rotation") {
         Some(Coords::World(v)) => [v[1].0, v[0].0],
@@ -255,7 +256,11 @@ fn tp_pos(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     for e in list {
         move_to(c, e, pos, keep, rot, rel)?;
         // LookAt.perform：挪过去以后，从来源的锚点那里看
-        let target = looked.and_then(|(t, anchor)| entity::get(c.cmds, c.host, t).map(|t| anchored(&t, anchor))).or(point);
+        let target = if let Some((id, anchor)) = looked {
+            c.beside(id, |c| Ok(entity::get(c.cmds, c.host, id).map(|t| anchored(&t, anchor))))?
+        } else {
+            point
+        };
         if let (Some(target), Some(me)) = (target, entity::get(c.cmds, c.host, e)) {
             let r = look(anchored(&me, s.anchor), target);
             let how = crate::commands::Rotation::Look { eyes: s.anchor == Anchor::Eyes, at: target, target: looked.map(|(id, a)| (id, a == Anchor::Eyes)) };
@@ -271,6 +276,9 @@ fn tp_pos(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
 fn tp_entity(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let list = c.entities_or_self(s, a, "targets")?;
     let to = c.entity(s, a.target("destination")?)?;
+    let here = c.host.level().dimension;
+    c.all_in(here, &list)?;
+    c.all_in(here, &[to])?;
     let mut tally = Tally::default();
     for e in list {
         if let Some(t) = entity::get(c.cmds, c.host, to) {

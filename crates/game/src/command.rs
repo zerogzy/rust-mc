@@ -116,6 +116,12 @@ impl<W: EditWorld> Host for Seen<'_, '_, W> {
     fn parked_eye(&self, id: EntityId) -> Option<f64> {
         self.g.parked_eye(id)
     }
+    fn parked_mob_kind(&self, id: u32) -> Option<sim::mob::Kind> {
+        self.g.parked_mob(id).map(|m| m.kind)
+    }
+    fn parked_stack(&self, id: u32) -> Option<&Stack> {
+        self.g.parked_stack(id)
+    }
 
     fn dimension_kind(&self, name: &str) -> Option<&world::dimension::DimensionType> {
         self.g.dimension_kind(name)

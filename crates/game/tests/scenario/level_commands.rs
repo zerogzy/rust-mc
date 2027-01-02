@@ -8,7 +8,7 @@ use sim::commands::{Commands, Outcome};
 use sim::commands::{EntityId, ThingKind};
 use sim::gamerules::Rule;
 use sim::hooks::command::{CommandError, PermissionLevel};
-use sim::level::Level;
+use sim::level::{Event, Level};
 use sim::mob::Kind;
 use sim::player::GameMode;
 use std::collections::{HashMap, HashSet};
@@ -835,6 +835,101 @@ fn time_reports_a_missing_default_clock_but_allows_explicit_clock_and_gametime()
 
     // 游戏刻与刚设定的钟值不同，查询时无需默认钟。
     assert_eq!(rig.ok("execute in rmc_test:cave run time query gametime").results, [(true, 321)]);
+}
+
+// level-commands / 执行地点和实体所在地 / 未命名实体用所在世界的名字
+#[test]
+fn selector_names_remote_entities() {
+    let mut rig = Rig::with_columns(&[(0, 0)]);
+    rig.summon_cow(cave(), DVec3::new(2.5, 64.0, 2.5));
+    rig.ok("execute in rmc_test:cave run summon marker 3 64 3");
+    rig.ok(r#"execute in rmc_test:cave run summon item 4 64 4 {Item:{id:"minecraft:apple",count:1}}"#);
+    for (ty, name) in [("cow", "entity.minecraft.cow"), ("marker", "entity.minecraft.marker"), ("item", "item.minecraft.apple")] {
+        rig.game.cmd.chat.clear();
+        rig.ok(&format!(r#"tellraw @s {{selector:"@e[type={ty}]"}}"#));
+        let [line] = rig.game.cmd.chat.as_slice() else { panic!("应只发一行") };
+        assert_eq!(line.render(&|key, _| key.to_owned()), name);
+    }
+}
+
+// level-commands / 执行地点和实体所在地 / 同一刻改规则再杀异维度的牛
+#[test]
+fn kill_uses_current_mob_drops_in_cave() {
+    for drops in [true, false] {
+        let mut rig = Rig::with_columns(&[(0, 0)]);
+        let id = rig.summon_cow(cave(), DVec3::new(2.5, 64.0, 2.5));
+        rig.in_level(cave(), |g, _| g.mobs.world.drops = !drops);
+        // 规则要真的改一次：先设成反的（本来就是的话这条只报"没变"），再设成要测的
+        rig.execute(&format!("gamerule mob_drops {}", !drops));
+        rig.ok(&format!("gamerule mob_drops {drops}"));
+        assert_eq!(rig.ok("kill @e[type=cow]").results, [(true, 1)]);
+        rig.in_level(cave(), |g, _| {
+            assert!(!g.mobs.get(id).unwrap().alive());
+            assert_eq!(g.mobs.out.events.iter().any(|e| matches!(e, Event::Throw { .. })), drops);
+        });
+    }
+}
+
+// level-commands / 命令在哪个世界执行 / 停声和挥手送到玩家所在世界
+#[test]
+fn stopsound_and_swing_reach_the_overworld_player() {
+    let mut rig = Rig::with_columns(&[(0, 0)]);
+    rig.ok("execute in rmc_test:cave run stopsound @s");
+    rig.ok("execute in rmc_test:cave run swing @s offhand whack 10");
+    let events = &rig.game.lv.events;
+    assert!(events.iter().any(|e| matches!(e, Event::StopSound { source: None, name: None })));
+    assert!(events.iter().any(|e| matches!(e, Event::Swing { offhand: true, ticks: 10 })));
+}
+
+// level-commands / 命令在哪个世界执行 / 路标列表报执行维度
+#[test]
+fn waypoint_list_names_the_execution_dimension() {
+    let mut rig = Rig::with_columns(&[(0, 0)]);
+    let out = rig.ok("execute in rmc_test:cave run waypoint list");
+    let [sim::hooks::command::Feedback::Success(line)] = out.feedback.as_slice() else { panic!("{out:?}") };
+    assert_eq!(line.render(&|key, args| format!("{key}({})", args.join(", "))), "commands.waypoint.list.empty(rmc_test:cave)");
+}
+
+// level-commands / 执行地点和实体所在地 / 传送后看向异维度的实体
+#[test]
+fn tp_faces_remote_entity_after_moving() {
+    let mut rig = Rig::with_columns(&[(0, 0)]);
+    rig.summon_cow(cave(), DVec3::new(6.5, 68.0, 2.5));
+    rig.ok("tp @s 2.5 64 2.5 facing entity @e[type=cow,limit=1] feet");
+    assert_eq!((rig.game.player.y_rot, rig.game.player.x_rot), (-90.0, -45.0));
+}
+
+// level-commands / 执行地点和实体所在地 / 跨维度传送改任何东西之前就失败
+#[test]
+fn cross_dimension_teleports_fail_without_writing() {
+    let mut rig = Rig::with_columns(&[(0, 0)]);
+    let pig_at = DVec3::new(2.5, 64.0, 2.5);
+    rig.ok("execute in rmc_test:cave run summon pig 2.5 64 2.5");
+    rig.ok("execute in rmc_test:cave run summon marker 3 64 3");
+    rig.ok("execute in rmc_test:cave run ride @e[type=marker,limit=1] mount @e[type=pig,limit=1]");
+    let marker = EntityId::Thing(rig.in_level(cave(), |g, _| g.cmd.engine.things()[0].id));
+    let rider = rig.game.cmd.engine.rides(marker);
+    assert!(rider.is_some(), "前提：标记骑在猪上");
+    let player = rig.game.player.pos;
+    for line in [
+        "tp @e[type=marker] 0 80 0",
+        "tp @s @e[type=pig,limit=1]",
+        "execute in rmc_test:cave run tp @s ~ ~ ~",
+        "spreadplayers 0 0 1 8 false @e[type=pig]",
+        "gamemode spectator",
+        "spectate @e[type=pig,limit=1]",
+    ] {
+        let out = rig.execute(line);
+        if line.starts_with("gamemode") {
+            assert!(out.error.is_none(), "{line}: {out:?}");
+            continue;
+        }
+        let Some(error) = out.error else { panic!("{line} 应当失败") };
+        assert_eq!(error.message.render(&|key, _| key.to_owned()), "暂不支持跨维度传送", "{line}");
+        assert_eq!(rig.game.cmd.engine.rides(marker), rider, "{line}：骑乘关系不动");
+        assert_eq!(rig.game.player.pos, player, "{line}：玩家不动");
+        rig.in_level(cave(), |g, _| assert_eq!(g.mobs.list[0].pos, pig_at, "{line}：猪不动"));
+    }
 }
 
 #[test]

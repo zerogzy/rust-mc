@@ -209,10 +209,10 @@ fn kill(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     // `DamageSources.genericKill`：死亡消息是"被杀死了"，不是掉出世界。数据包把它写坏了也照样要死
     let book = c.cmds.lib.book.clone();
     let cause = book.loot.damage_type("minecraft:generic_kill").map_or(Cause::Void, |ty| Cause::Typed(Typed { ty, by: By::Nobody }));
-    // 同一刻可能刚改过 mob_drops；genericKill 没有直接攻击者。
-    c.host.prepare_damage(0);
     for e in c.entities_or_self(s, a, "targets")? {
         c.beside(e, |c| {
+            // 同一刻可能刚改过 mob_drops；genericKill 没有直接攻击者。
+            c.host.prepare_damage(0);
             tally.add(Who::Shown(c.name(e)), 1);
             // 同一函数的后续命令仍引用这个执行者，移除前更新最后的位置和朝向。
             if let Some(last) = &s.executor

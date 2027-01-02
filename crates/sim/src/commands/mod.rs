@@ -155,6 +155,13 @@ pub trait Host {
     fn parked_eye(&self, _id: EntityId) -> Option<f64> {
         None
     }
+    /// 只读名字时不换世界。
+    fn parked_mob_kind(&self, _id: u32) -> Option<crate::mob::Kind> {
+        None
+    }
+    fn parked_stack(&self, _id: u32) -> Option<&crate::item::Stack> {
+        None
+    }
     fn level_mut(&mut self) -> &mut Level;
     fn view(&self) -> &dyn View;
     fn player(&self) -> &Player;

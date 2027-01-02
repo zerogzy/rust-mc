@@ -132,13 +132,19 @@ pub(crate) fn thing(t: &Thing) -> Entity {
     Entity { id: EntityId::Thing(t.id), pos: t.pos, yaw: t.yaw, pitch: t.pitch, eye: h * 0.85, bbox: boxed(t.pos, w, h), ty: EType::Thing(t.kind), mode: None }
 }
 
+fn parked_thing<'a>(c: &'a Commands, host: &dyn Host, id: u32) -> Option<(world::Identifier, &'a Thing)> {
+    host.dimensions().iter().find_map(|&dim| {
+        let list = c.parked_things.get(dim.as_str())?;
+        let i = list.binary_search_by_key(&id, |t| t.id).ok()?;
+        Some((dim, &list[i]))
+    })
+}
+
 /// 按全局编号查归属。没有该实体时仍由当前世界的查找返回空。
 pub(crate) fn resident(c: &Commands, host: &dyn Host, id: EntityId) -> world::Identifier {
     let here = host.level().dimension;
     if let EntityId::Thing(n) = id {
-        return host.dimensions().iter().copied().find(|dim| {
-            c.parked_things.get(dim.as_str()).is_some_and(|v| v.binary_search_by_key(&n, |t| t.id).is_ok())
-        }).unwrap_or(here);
+        return parked_thing(c, host, n).map_or(here, |(dim, _)| dim);
     }
     host.parked_dimension(id).unwrap_or(here)
 }
@@ -235,14 +241,22 @@ fn own_name(c: &Commands, host: &dyn Host, id: EntityId) -> Text {
     if let Some(n) = c.named_as(id) {
         return n;
     }
-    match id {
-        EntityId::Player(n) => c.person(n).map(|m| Text::from(&m.name)).unwrap_or_default(),
+    let ty = match id {
+        EntityId::Player(n) => return c.person(n).map(|m| Text::from(&m.name)).unwrap_or_default(),
         // ItemEntity.getName：里面那种物品的名字
-        EntityId::Item(n) if host.item(n).is_some() => host.item(n).map(|v| super::stack_name(host, &v.stack)).unwrap_or_default(),
-        id => match get(c, host, id) {
-            Some(e) => Text::key(e.ty.key()),
-            None => c.uuid_of(id).map(|u| super::entities::uuid_text(u).into()).unwrap_or_default(),
-        },
+        EntityId::Item(n) => {
+            let item = host.item(n);
+            if let Some(stack) = item.as_ref().map(|v| &v.stack).or_else(|| host.parked_stack(n)) {
+                return super::stack_name(host, stack);
+            }
+            None
+        }
+        EntityId::Mob(n) => host.mobs().get(n).map(|m| m.kind).or_else(|| host.parked_mob_kind(n)).map(EType::Mob),
+        EntityId::Thing(n) => c.thing(n).or_else(|| parked_thing(c, host, n).map(|(_, t)| t)).map(|t| EType::Thing(t.kind)),
+    };
+    match ty {
+        Some(ty) => Text::key(ty.key()),
+        None => c.uuid_of(id).map(|u| super::entities::uuid_text(u).into()).unwrap_or_default(),
     }
 }
 

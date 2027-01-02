@@ -184,6 +184,15 @@ impl<'a> Ctx<'a> {
         self.in_dimension(entity::resident(self.cmds, self.host, id), f)
     }
 
+    /// 实体还不能换世界（entity-travel 之前）：`ids` 里有不在 `dimension` 的就报错。传送类命令在改任何东西之前查。
+    pub fn all_in(&self, dimension: world::Identifier, ids: &[EntityId]) -> Res<()> {
+        if ids.iter().all(|&e| entity::resident(self.cmds, self.host, e) == dimension) {
+            Ok(())
+        } else {
+            Err(CommandError::new(Text::literal("暂不支持跨维度传送".to_string())))
+        }
+    }
+
     fn on_source<R>(&mut self, s: &Source, f: impl FnOnce(&mut Ctx) -> Res<R>) -> Res<R> {
         self.in_dimension(s.dimension, |c| match s.entity {
             Some(e) if e.is_player() && c.host.parked_dimension(e).is_none() => c.on_settled(e, f),

@@ -75,7 +75,7 @@ fn swing(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let mut tally = Tally::default();
     for e in c.entities_or_self(s, a, "targets")? {
         match e {
-            EntityId::Player(_) if !still => c.host.level_mut().events.push(Event::Swing { offhand: a.has("offhand"), ticks }),
+            EntityId::Player(_) if !still => c.on(e, |c| c.host.level_mut().events.push(Event::Swing { offhand: a.has("offhand"), ticks }))?,
             EntityId::Player(_) | EntityId::Mob(_) => {}
             EntityId::Item(_) | EntityId::Thing(_) => continue,
         }
@@ -107,6 +107,7 @@ fn spectate(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     if entity::get(c.cmds, c.host, t).is_some_and(|e| e.ty == EType::Thing(ThingKind::Marker)) {
         return Err(err_with("commands.spectate.cannot_spectate", vec![name]));
     }
+    c.all_in(entity::resident(c.cmds, c.host, me), &[t])?;
     c.on(me, |c| c.cmds.watch_from(c.host, Some(t)))?;
     c.success_with(s, "commands.spectate.success.started", vec![name]);
     Ok(1)

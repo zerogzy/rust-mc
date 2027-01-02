@@ -180,12 +180,20 @@ impl Game {
         }).map(|p| p.lv.dimension)
     }
 
+    pub(crate) fn parked_mob(&self, id: u32) -> Option<&sim::mob::Mob> {
+        self.elsewhere.iter().find_map(|p| p.mobs.get(id))
+    }
+
+    pub(crate) fn parked_stack(&self, id: u32) -> Option<&sim::item::Stack> {
+        self.elsewhere.iter().flat_map(|p| &p.drops.list).find(|i| i.picked.is_none() && i.id == id).map(|i| &i.stack)
+    }
+
     /// anchored eyes 取执行者的眼高，哪怕命令的执行地点已经换了。
     pub(crate) fn parked_eye(&self, id: EntityId) -> Option<f64> {
         match id {
             EntityId::Player(n) => self.parked_players().find(|o| o.id == n).map(|o| o.player.eye_height_target() as f64),
-            EntityId::Mob(n) => self.elsewhere.iter().find_map(|p| p.mobs.get(n)).map(|m| m.eye_height()),
-            EntityId::Item(n) => self.elsewhere.iter().any(|p| p.drops.list.iter().any(|i| i.picked.is_none() && i.id == n)).then_some(0.25 * 0.85),
+            EntityId::Mob(n) => self.parked_mob(n).map(|m| m.eye_height()),
+            EntityId::Item(n) => self.parked_stack(n).map(|_| 0.25 * 0.85),
             _ => None,
         }
     }

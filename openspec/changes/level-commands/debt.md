@@ -13,3 +13,5 @@
 
 - 统一审查 1：沿用原有 clone move 高度行为。26.3 CloneCommands.java 检查起点和加载范围，目标末端超高时放置失败可能损失源格；现有实现也如此，跨世界时两边高度可不同。若要另加整段高度保护，须先定与原版的差异。
 - 统一审查 1：旧有损坏存档的标记 ID 达 u32::MAX 后继续召唤可使计数溢出。另查 commands/mod.rs 读档和 entities.rs 分配编号的上限。
+- 统一审查 3，2027-01-02 规划裁定 A：`/tp`、`/spreadplayers`、`/spectate` 碰到别的维度里的实体时报"暂不支持跨维度传送"，什么都不改。entity-travel 变更要实现跨维度传送、去掉这条限制（`Ctx::all_in` 的三处调用），并列进它的 tasks.md。
+- 统一审查 3（性能，可选）：`commands/slots.rs` 查次维度里玩家的 `container.*` 时每个格子换一次世界；`commands/loot/mod.rs` 的掉落物谓词经 `entity::get` 每次复制该世界全部掉落物。都要加分支，留后。
