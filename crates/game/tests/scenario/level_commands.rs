@@ -846,7 +846,7 @@ fn rotate_writes_remote_angles_and_reads_remote_facing_anchor() {
 #[test]
 fn ride_mounts_remote_mobs_and_rejects_mixed_dimensions() {
     let mut rig = Rig::with_columns(&[(0, 0)]);
-    rig.summon_cow(overworld(), DVec3::new(3.0, 64.0, 2.0));
+    rig.summon_cow(overworld(), DVec3::new(3.5, 64.0, 2.5));
     rig.ok("execute in rmc_test:cave run summon chicken 2.0 64 2.0");
     rig.ok("execute in rmc_test:cave run summon pig 6.0 64 2.0");
     let [chicken, pig] = rig.in_level(cave(), |g, _| {
@@ -874,7 +874,7 @@ fn ride_mounts_remote_mobs_and_rejects_mixed_dimensions() {
 #[test]
 fn ride_tick_keeps_parked_display_and_marker_passengers_linked() {
     let mut rig = Rig::with_columns(&[(0, 0)]);
-    let cow = rig.summon_cow(cave(), DVec3::new(8.0, 64.0, 2.0));
+    let cow = rig.summon_cow(cave(), DVec3::new(8.5, 64.0, 2.5));
     for line in [
         "summon block_display 2.0 64 2.0",
         "summon item_display 4.0 64 2.0",
