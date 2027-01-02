@@ -153,6 +153,15 @@ pub(crate) fn get(c: &Commands, host: &dyn Host, id: EntityId) -> Option<Entity>
     }
 }
 
+/// 实体是否还在，含暂时打不开的维度里保存的命令实体。
+pub(super) fn stored(c: &Commands, host: &dyn Host, id: EntityId) -> bool {
+    let present = match id {
+        EntityId::Thing(n) => c.has_thing(n),
+        _ => get(c, host, id).is_some(),
+    };
+    present || host.elsewhere(id)
+}
+
 /// 眼睛的高度（`getEyeHeight`），给 `anchored eyes` 用。命令实体的不算（只有 `interaction` 不是 0）。
 pub(crate) fn eye(host: &dyn Host, id: EntityId) -> f64 {
     if let Some(height) = host.parked_eye(id) {

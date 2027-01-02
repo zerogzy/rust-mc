@@ -578,8 +578,7 @@ fn spawn_one(cmds: &mut Commands, host: &mut dyn Host, ty: EType, pos: DVec3, nb
         EType::Thing(kind) => EntityId::Thing(cmds.add_thing(kind, pos)),
     };
     if let Some(u) = uuid {
-        cmds.uuids.insert(id, u);
-        cmds.uuid_index.insert(u, id);
+        cmds.set_uuid(id, u);
     }
     // 召唤的位置盖过 NBT 里的 Pos，朝向用 NBT 里的；生物没写的键留着刚生出来的样子
     let plain = nbt.is_empty();

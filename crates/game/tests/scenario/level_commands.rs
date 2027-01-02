@@ -964,3 +964,120 @@ fn bossbar_get_players_reports_remote_viewer() {
     assert!(rendered.starts_with("commands.bossbar.get.players.some("), "{rendered}");
     assert!(rendered.ends_with(", 1, Alice)"), "{rendered}");
 }
+
+// level-commands / 命令实体存档 / 移除后的引用不串到复用编号的实体
+#[test]
+fn removed_marker_references_do_not_survive_save_or_restore() {
+    use serde_json::json;
+
+    let packs = Datapacks::new("level-commands-stale-marker");
+    std::fs::write(
+        packs.0.join("level_commands/data/rmc_test/function/place.mcfunction"),
+        "kill @s\ntag @s add stale\n",
+    )
+    .unwrap();
+
+    let mut rig = Rig::with_columns(&[(0, 0)]);
+    rig.game.cmd.engine = Commands::new(Some(packs.0.clone()), &rig.game.lv.hooks);
+    rig.ok("summon marker 2.0 64 2.0");
+    let number = rig.game.cmd.engine.things()[0].id;
+    let marker = EntityId::Thing(number);
+    let key = format!("thing:{number}");
+
+    rig.ok("execute as @e[type=marker] run function rmc_test:place");
+    assert!(rig.game.cmd.engine.things().is_empty());
+    rig.game.cmd.engine.add_tag(marker, "stale");
+    assert!(has_tag(&rig.game, marker, "stale"));
+
+    let mut saved = rig.game.cmd.engine.save(&[], &[], 0);
+    assert!(saved["tags"].get(&key).is_none());
+
+    // 模拟已经含有悬空引用的旧存档。
+    let uuid = [1, 2, 3, 4];
+    saved["tags"] = json!({ (key.clone()): ["stale"] });
+    saved["uuids"] = json!({ (key.clone()): uuid });
+    saved["extra"] = json!({ (key.clone()): "{CustomName:'stale'}" });
+    saved["riding"] = json!([[key, "player"]]);
+
+    rig.game.cmd.engine.restore(&saved, &[], &[], 0);
+    assert_eq!(rig.game.cmd.engine.by_uuid(uuid), None);
+    assert_eq!(rig.game.cmd.engine.rides(marker), None);
+    assert!(rig.game.cmd.engine.tags(marker).is_none());
+    assert!(rig.game.cmd.engine.named_as(marker).is_none());
+
+    rig.ok("summon marker 4.0 64 2.0");
+    assert_eq!(rig.game.cmd.engine.things()[0].id, number);
+    assert!(!has_tag(&rig.game, marker, "stale"));
+}
+
+// level-commands / 命令实体存档 / 缺少维度期间保留骑乘关系
+#[test]
+fn riding_survives_a_save_with_the_dimension_unavailable() {
+    let mut rig = Rig::with_columns(&[(0, 0)]);
+    rig.ok("execute in rmc_test:cave run summon block_display 2.0 64 2.0");
+    rig.ok("execute in rmc_test:cave run summon item_display 4.0 64 2.0");
+    rig.ok("execute in rmc_test:cave run ride @e[type=item_display,limit=1] mount @e[type=block_display,limit=1]");
+    let [vehicle, rider] = rig.in_level(cave(), |g, _| {
+        [ThingKind::BlockDisplay, ThingKind::ItemDisplay].map(|kind| {
+            EntityId::Thing(g.cmd.engine.things().iter().find(|t| t.kind == kind).unwrap().id)
+        })
+    });
+    assert_eq!(rig.game.cmd.engine.rides(rider), Some(vehicle));
+    let saved = rig.game.cmd.engine.save(&[], &[], 0);
+
+    rig.game = Game::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Creative);
+    rig.game.spawned = true;
+    assert!(rig.game.lv.game_rules.set(Rule::SPAWN_MOBS, 0));
+    assert!(rig.worlds.lands.remove(&cave()).is_some());
+    assert!(rig.game.other_levels().is_empty());
+    rig.game.cmd.engine.restore(&saved, &[], &[], 0);
+    assert!(rig.game.cmd.engine.things().is_empty());
+    assert!(rig.game.tick(&mut rig.worlds, &mut game::NoHost).ran);
+
+    let saved_again = rig.game.cmd.engine.save(&[], &[], 0);
+    assert_eq!(saved_again["things"], saved["things"]);
+    assert_eq!(saved_again["riding"], saved["riding"]);
+
+    let mut reopened = Rig::with_columns(&[(0, 0)]);
+    reopened.game.cmd.engine.restore(&saved_again, &[], &[], 0);
+    reopened.in_level(cave(), |g, _| {
+        assert_eq!(g.cmd.engine.things().len(), 2);
+        assert_eq!(g.cmd.engine.rides(rider), Some(vehicle));
+    });
+}
+
+// level-commands / 实体 UUID / 重复 UUID 的查询、重开和删除次序
+#[test]
+fn duplicate_uuid_keeps_a_deterministic_survivor() {
+    let uuid = [1, 2, 3, 4];
+    for (removed, remaining) in [("block_display", 1), ("item_display", 0)] {
+        let mut rig = Rig::with_columns(&[(0, 0)]);
+        rig.ok(r#"summon block_display 2.0 64 2.0 {UUID:[I;1,2,3,4],Passengers:[{id:"minecraft:item_display",UUID:[I;1,2,3,4]}]}"#);
+        let things = rig.game.cmd.engine.things();
+        assert_eq!(things.len(), 2);
+        let ids = [EntityId::Thing(things[0].id), EntityId::Thing(things[1].id)];
+        assert_eq!(rig.game.cmd.engine.rides(ids[1]), Some(ids[0]));
+        assert_eq!(rig.game.cmd.engine.by_uuid(uuid), Some(ids[0]));
+
+        let saved = rig.game.cmd.engine.save(&[], &[], 0);
+        rig.game.cmd.engine = Commands::default();
+        rig.game.cmd.engine.restore(&saved, &[], &[], 0);
+        assert_eq!(rig.game.cmd.engine.by_uuid(uuid), Some(ids[0]));
+
+        rig.ok(&format!("kill @e[type={removed},limit=1]"));
+        assert_eq!(rig.game.cmd.engine.by_uuid(uuid), Some(ids[remaining]));
+        let out = rig.execute("summon marker 5.0 64 2.0 {UUID:[I;1,2,3,4]}");
+        assert_eq!(
+            out.error.as_ref().and_then(CommandError::key),
+            Some("commands.summon.failed.uuid"),
+        );
+
+        rig.ok("kill @e[limit=1,type=!player]");
+        assert_eq!(rig.game.cmd.engine.by_uuid(uuid), None);
+        rig.ok("summon marker 5.0 64 2.0 {UUID:[I;1,2,3,4]}");
+        assert_eq!(
+            rig.game.cmd.engine.by_uuid(uuid),
+            Some(EntityId::Thing(rig.game.cmd.engine.things()[0].id)),
+        );
+    }
+}
