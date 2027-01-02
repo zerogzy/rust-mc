@@ -634,6 +634,18 @@ impl Gui {
 
     /// 画一格物品（16×16）和数量。pop = 拾取弹跳（popTime − partialTick）。
     pub fn item(&mut self, cv: &mut Canvas, s: Stack, x: f32, y: f32, pop: f32) {
+        self.item_icon(cv, &s, x, y, pop);
+        let hooks = self.mod_hooks.clone().unwrap_or_else(crate::hooks::shared);
+        for f in modapi::client::item_decoration::ItemDecorations::of(&hooks, s.id) {
+            f(&mut modgfx::ModGfx::new(self, cv), &s, x as i32, y as i32);
+        }
+        item_bar(cv, &s, x, y);
+        self.item_cooldown(cv, &s, x, y);
+        self.count(cv, s.count, x, y, 0xFFFF_FFFF);
+    }
+
+    /// 只画图标，跨格拖动时余量另画。
+    fn item_icon(&mut self, cv: &mut Canvas, s: &Stack, x: f32, y: f32, pop: f32) {
         // 界面里画的东西，主人是自己
         let r = held_by(own_using(&s), || if s.broken() {
             self.icons.item_as(s.id, 1 + world::visual::BROKEN_ELYTRA as u32, self.scale, &mut self.atlas)
@@ -670,13 +682,6 @@ impl Gui {
                 v.color[1] = (v.uv[1] - r.y as f32) / r.h as f32 - shift;
             }
         }
-        let hooks = self.mod_hooks.clone().unwrap_or_else(crate::hooks::shared);
-        for f in modapi::client::item_decoration::ItemDecorations::of(&hooks, s.id) {
-            f(&mut modgfx::ModGfx::new(self, cv), &s, x as i32, y as i32);
-        }
-        item_bar(cv, &s, x, y);
-        self.item_cooldown(cv, &s, x, y);
-        self.count(cv, s.count, x, y, 0xFFFF_FFFF);
     }
 
     /// 还在冷却的盖一层白，剩多少盖多高，从下往上（`GuiGraphicsExtractor.itemCooldown`）。
