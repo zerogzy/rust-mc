@@ -338,6 +338,8 @@ impl Gui {
                     let p = (y * t.width as usize + x) * 4;
                     dst.copy_from_slice(&t.pixels[p..p + 4]);
                 }
+            } else if g.jar.is_some() {
+                world::log::warn(format!("读不到附魔光效贴图 {name}，只画底图"));
             }
             let r = g.atlas.add_raw(128, 128, pixels.clone());
             debug_assert_eq!((r.x, r.y), (2 + 129 * i as u32, 0));
