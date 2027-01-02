@@ -64,7 +64,7 @@ cargo test -p sim          # 测某个 crate
 | `mods\cc_system_devices` | 系统高级电脑和口袋电脑（cc_sable_control 的 `cc_system_devices`）：屏幕、键盘、红石、扬声器；跑 Lua 的核心在它的 `computer\`，默认不装 | 进 |
 | `shaders\` | 光影着色器（运行时热重载；`vanilla\` 是首次运行从 jar 提取的原版天空贴图） | 进；`vanilla\` 不进 |
 | `mods\incontrol\rules\` | InControl 的七份空规则模板，取包时放到 exe 旁的 rules 目录 | 进 |
-| `rules\` | 开发时的本地规则。启用 InControl 且目录不存在时自动创建。旧版改过规则的，更新前先备份，更新后放回原处 | 不进 |
+| `rules\` | 开发时的本地规则。启用 InControl 且目录不存在时自动创建。**升级和回退前都要先把自定义规则备份到仓库外**，切换后按需放回。旧版跟踪这些文件，默认切回旧版可能直接覆盖忽略的本地规则。用 `git checkout --no-overwrite-ignore <旧版本>` 遇到冲突会中止 | 不进 |
 | `target\` | 编译产物 | 不进 |
 | `run\` | **游戏自己写的东西**：`saves\` 存档、`backups\` 存档备份、`options.json` 设置、`presets\` 光影预设、`screenshots\` 截图、`bench-results\` 跑分 | 只有内置的光影预设进 |
 | `run\mods\` | 模组的 dll、jar 和开关文件，自己放进来；启动时看这里有什么定装哪些模组，也从 jar 里读资源和数据 | 不进 |
