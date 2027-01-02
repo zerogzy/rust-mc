@@ -5,11 +5,14 @@
 # 作者 vic4games，保留所有权利：只自己用，发布前必须拿到授权或换掉。
 # 没有现成图标的配件、弹药先用 geo 的 example 画好放在 图标\ 里（缺了会打印出命令）。
 import json, os, re, shutil, sys, glob
-from PIL import Image
 import io
 SRC = os.path.abspath(sys.argv[1])
-os.chdir(os.path.dirname(os.path.abspath(__file__)))
-MOD = "../../mods/pointblank"
+os.chdir(os.path.dirname(os.path.realpath(__file__)))
+# 下文会清空旧资源，拒绝在脱离所属模组的副本里运行。
+if os.path.basename(os.path.dirname(os.getcwd())) != "pointblank" or not os.path.isfile("../Cargo.toml"):
+    sys.exit("导出脚本不在 pointblank 模组目录下")
+from PIL import Image
+MOD = ".."
 NS = "pointblank"
 A = SRC + "/资源/assets/pointblank"
 D = SRC + "/资源/data/pointblank"
@@ -201,7 +204,7 @@ for l, f in ((zh, "zh"), (en, "en")):
     t["pointblank.printing"] = {"zh": "武器打印机", "en": "Weapon Printer"}[f]
     t |= {k: {"zh": z, "en": e}[f] for k, z, e in names_of}
     files[f"lang/{dict(zh='zh_cn', en='en_us')[f]}.json"] = mini(t)
-s = ["//! 枪械模组（Point Blank）的物品表：tools\\枪械导出\\导出.py 生成，别手改。", "", "/// (名字, 一格最多几个)", "#[rustfmt::skip]", "pub const ITEMS: &[(&str, u8)] = &["]
+s = ["//! 枪械模组（Point Blank）的物品表：mods\\pointblank\\tools\\导出.py 生成，别手改。", "", "/// (名字, 一格最多几个)", "#[rustfmt::skip]", "pub const ITEMS: &[(&str, u8)] = &["]
 s += [f"    ({json.dumps(n)}, {c})," for n, c in rows] + ["];", ""]
 open(MOD + "/src/table.rs", "w", encoding="utf8", newline="\n").write("\n".join(s))
 

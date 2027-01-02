@@ -4,11 +4,14 @@
 # - tables/mats.json：门垫的预设图；src/resources.in：上面这些文件的清单
 # MrCrayfish 的代码是 MIT，素材保留所有权利：只自己用，发布前必须拿到授权或换掉。中文来自 CFPA（CC BY-NC-SA）。
 import collections, glob, io, json, os, re, shutil, sys
-from PIL import Image
 SRC = os.path.abspath(sys.argv[1])
-os.chdir(os.path.dirname(os.path.abspath(__file__)))
-ENG = "../../crates"
-MOD = "../../mods/refurbished_furniture"
+os.chdir(os.path.dirname(os.path.realpath(__file__)))
+# 下文会清空旧资源，拒绝在脱离所属模组的副本里运行。
+if os.path.basename(os.path.dirname(os.getcwd())) != "refurbished_furniture" or not os.path.isfile("../Cargo.toml"):
+    sys.exit("导出脚本不在 refurbished_furniture 模组目录下")
+from PIL import Image
+ENG = "../../../crates"
+MOD = ".."
 R = SRC + "/源码/common/src/main/resources/assets/refurbished_furniture"
 G = SRC + "/源码/neoforge/src/generated/resources"
 GA = G + "/assets/refurbished_furniture"

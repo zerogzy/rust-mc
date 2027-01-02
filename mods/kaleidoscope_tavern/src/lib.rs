@@ -1,7 +1,7 @@
 //! 森罗酒馆（Kaleidoscope Tavern）的移植：葡萄和藤架、压榨桶、酒桶、龙头、酒瓶、调酒、酒架、沙发桌椅、黑板、香薰和喝酒的效果
 //! （openspec 变更 kaleidoscope-tavern-mod，`specs/kaleidoscope-tavern`）。
 //!
-//! 方块、外形、配方、盒子模型在 `tables/`（`tools/酒馆导出/导出.py` 写的）；规则在 [`barrel`]、[`tap`]、[`tub`]、[`grapes`]、[`bottles`]、
+//! 方块、外形、配方、盒子模型在 `tables/`（`mods/kaleidoscope_tavern/tools/导出.py` 写的）；规则在 [`barrel`]、[`tap`]、[`tub`]、[`grapes`]、[`bottles`]、
 //! [`shaker`]、[`racks`]、[`decor`]、[`effects`]，画面在 [`client`]。
 
 /// 自带的贴图、模型、文字、配方、掉落表。

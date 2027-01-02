@@ -7,9 +7,12 @@
 # 按盒子一块对一块换过去（RABBIT）。
 import collections, glob, gzip, json, math, os, re, shutil, sys, zipfile
 SRC = os.path.abspath(sys.argv[1])
-os.chdir(os.path.dirname(os.path.abspath(__file__)))
-ENG = "../../crates"
-MOD = "../../mods/butchercraft"
+os.chdir(os.path.dirname(os.path.realpath(__file__)))
+# 下文会清空旧资源，拒绝在脱离所属模组的副本里运行。
+if os.path.basename(os.path.dirname(os.getcwd())) != "butchercraft" or not os.path.isfile("../Cargo.toml"):
+    sys.exit("导出脚本不在 butchercraft 模组目录下")
+ENG = "../../../crates"
+MOD = ".."
 ID = "butchercraft"
 NS = ID + ":"
 VJAR = zipfile.ZipFile(os.path.expandvars(r"%USERPROFILE%/horizon-tools/minecraft-26.3/versions/26.3/26.3.jar"))
@@ -18,7 +21,7 @@ VN, JN = set(VJAR.namelist()), JAR.namelist()
 def mini(v): return json.dumps(v, ensure_ascii=False, separators=(",", ":")).encode()
 def js(p): return json.loads(JAR.read(p).decode("utf-8-sig"))
 def short(s): return s.replace(NS, "").replace("minecraft:", "")
-facts = json.load(gzip.open("../食物导出/food_facts.json.gz", "rt", encoding="utf8"))
+facts = json.load(gzip.open("../../../tools/食物导出/food_facts.json.gz", "rt", encoding="utf8"))
 # 血的流体方块不要（还没有模组流体），桶留着
 blocks = [b for b in facts["blocks"] if b["id"].startswith(NS) and b["id"] != NS + "blood_fluid_block"]
 items = [i for i in facts["items"] if i["id"].startswith(NS)]

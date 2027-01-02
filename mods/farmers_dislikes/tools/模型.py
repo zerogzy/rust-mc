@@ -1,11 +1,11 @@
 """把农夫琐事2 的老鼠、麻雀、稻草人模型（反编译出来的 createBodyLayer）导成 mods/farmers_dislikes/data/models.txt。
 
-用法：python tools/农夫导出/模型.py <输出文件>
+用法：python mods/farmers_dislikes/tools/模型.py <输出文件>
 认不得的写法直接报错退出，不写文件。
 """
 import re,sys,math
 src=r'C:/Users/12953/Documents/CraftSim/资源库/farmers_dislikes/反编译源码/cn/eugene/farmersdislikes/client/model/'
-out=['# 农夫琐事2 三个 Model 类的 createBodyLayer（tools/农夫导出/模型.py 生成，格式见 client/model.rs）']
+out=['# 农夫琐事2 三个 Model 类的 createBodyLayer（mods/farmers_dislikes/tools/模型.py 生成，格式见 client/model.rs）']
 def num(e):
     e=re.sub(r'\(float\)\s*','',e).replace('Math.PI','math.pi'); e=re.sub(r'([\d.])F\b',r'\1',e)
     return '%g'%round(eval(e),6)

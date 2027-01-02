@@ -1,4 +1,4 @@
-//! 枪、配件、弹药的数据（tools\枪械导出 生成的 guns.json）和条件判断。
+//! 枪、配件、弹药的数据（mods\pointblank\tools 生成的 guns.json）和条件判断。
 
 use glam::Vec3;
 use serde_json::Value;

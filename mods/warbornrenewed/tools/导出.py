@@ -5,8 +5,11 @@
 # 模组作者 liko，保留所有权利：只自己用，发布前必须拿到授权或换掉。
 import json, os, shutil, struct, sys
 SRC = os.path.abspath(sys.argv[1])
-os.chdir(os.path.dirname(os.path.abspath(__file__)))
-MOD = "../../mods/warbornrenewed"
+os.chdir(os.path.dirname(os.path.realpath(__file__)))
+# 下文会清空旧资源，拒绝在脱离所属模组的副本里运行。
+if os.path.basename(os.path.dirname(os.getcwd())) != "warbornrenewed" or not os.path.isfile("../Cargo.toml"):
+    sys.exit("导出脚本不在 warbornrenewed 模组目录下")
+MOD = ".."
 NS = "warbornrenewed"
 A = SRC + "/assets/warbornrenewed"
 files = {}
