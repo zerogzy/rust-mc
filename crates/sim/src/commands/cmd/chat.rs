@@ -88,7 +88,7 @@ fn msg(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     for &e in &who {
         let out = whisper("commands.message.display.outgoing", c.name(e));
         c.system(s, out);
-        c.on(e, |c| c.host.message(line.clone()));
+        c.on(e, |c| c.host.message(line.clone()))?;
     }
     Ok(who.len() as i32)
 }

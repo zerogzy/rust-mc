@@ -1,9 +1,10 @@
 //! `bossbar`，照抄原版 26.3 `BossBarCommands`（openspec 变更 commands-display）。
+//! 查询观众照 `net/minecraft/server/commands/BossBarCommands.java` 的 `getPlayers`，用全服在线名单匹配已分配的 UUID。
 
 use super::Res;
 use crate::commands::args::{Named, Ty};
 use crate::commands::display::{BAR_COLORS, BAR_STYLES, BossBar};
-use crate::commands::entity::EntityId;
+use crate::commands::entities::split;
 use crate::commands::exec::{Ctx, Run};
 use crate::commands::source::Source;
 use crate::commands::tree::{Args, Node, arg, lit};
@@ -156,18 +157,19 @@ fn set_players(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
         b.players.sort_unstable();
         &mut b.players
     })?;
-    tell_players(c, s, ["commands.bossbar.set.players.success.some", "commands.bossbar.set.players.success.none"], shown, &who)
+    let names = who.into_iter().map(|e| c.name(e)).collect();
+    tell_players(c, s, ["commands.bossbar.set.players.success.some", "commands.bossbar.set.players.success.none"], shown, names)
 }
 
 /// 反馈有几个人看、各是谁；keys = 有人、没人的语言键。
-fn tell_players(c: &mut Ctx, s: &Source, keys: [&'static str; 2], shown: Text, who: &[EntityId]) -> Res<i32> {
-    if who.is_empty() {
+fn tell_players(c: &mut Ctx, s: &Source, keys: [&'static str; 2], shown: Text, names: Vec<Text>) -> Res<i32> {
+    let count = names.len();
+    if count == 0 {
         c.success_with(s, keys[1], vec![shown]);
     } else {
-        let names = Text::list(who.iter().map(|e| c.name(*e)));
-        c.success_with(s, keys[0], texts![shown, who.len(), names]);
+        c.success_with(s, keys[0], texts![shown, count, Text::list(names)]);
     }
-    Ok(who.len() as i32)
+    Ok(count as i32)
 }
 
 // ---------------- get ----------------
@@ -192,8 +194,14 @@ fn get_visible(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
 
 /// 只数在线的（`getPlayers`）。
 fn get_players(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
-    let (shown, players) = bar(c, a).map(|b| (b.shown(), b.players.clone()))?;
-    let mut who: Vec<EntityId> = c.host.ids().into_iter().map(EntityId::Player).collect();
-    who.retain(|e| players.contains(&c.cmds.uuid(c.host, *e)));
-    tell_players(c, s, ["commands.bossbar.get.players.some", "commands.bossbar.get.players.none"], shown, &who)
+    let bar = bar(c, a)?;
+    let shown = bar.shown();
+    let names = c.host.players().into_iter()
+        .filter(|(id, _)| bar.players.contains(&split(*id)))
+        .map(|(_, name)| match c.cmds.scoreboard.team_of(&name) {
+            Some((_, team)) => team.format(Text::from(name)),
+            None => Text::from(name),
+        })
+        .collect();
+    tell_players(c, s, ["commands.bossbar.get.players.some", "commands.bossbar.get.players.none"], shown, names)
 }

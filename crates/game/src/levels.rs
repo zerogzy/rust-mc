@@ -1,4 +1,6 @@
 //! 一局里的几个世界（openspec 变更 level-set D1）。
+//! 按 Horizon 833aa39ae 的 crates/horizon-client/src/game/world/levels/residency.rs 查实体归属，
+//! 这里直接用已停放的世界名单和本局唯一编号，不另建区域索引。
 //!
 //! `Game` 的 `lv`、`mobs`、`drops` 这些每个世界一份的字段，装的是正轮到的那个世界；别的在 [`Game::elsewhere`]。
 //! [`Game::in_level`] 把一个世界换上来，跑完换回去。平时换在上面的是主世界。
@@ -71,6 +73,10 @@ impl Game {
         self.lv.pass_shared(&mut lv);
         lv.brief_mobs(&mut mobs);
         self.lv.pass_shared(&mut lv);
+        if self.level_order.is_empty() {
+            self.level_order.push(self.lv.dimension);
+        }
+        self.level_order.push(lv.dimension);
         self.elsewhere.push(Parked {
             lv,
             mobs,
@@ -89,6 +95,12 @@ impl Game {
     /// 没轮到的世界，按开的先后。
     pub fn other_levels(&self) -> Vec<Identifier> {
         self.elsewhere.iter().map(|p| p.lv.dimension).collect()
+    }
+
+    /// 维度类型不随玩家或服务器共用状态一起换，读它不需要换世界。
+    pub(crate) fn dimension_kind(&self, name: &str) -> Option<&world::dimension::DimensionType> {
+        std::iter::once(&self.lv).chain(self.elsewhere.iter().map(|p| &p.lv))
+            .find(|lv| lv.dimension.as_str() == name).map(|lv| lv.kind.as_ref())
     }
 
     pub(crate) fn other_level(&self, k: usize) -> Identifier {
@@ -122,6 +134,7 @@ impl Game {
         let Parked { lv, mobs, drops, beds, past, absent_mobs, empty, seat: place, others } = &mut self.elsewhere[k];
         *place = seat;
         self.lv.pass_shared(lv);
+        self.cmd.engine.turn_things(self.lv.dimension, lv.dimension);
         swap(&mut self.lv, lv);
         swap(&mut self.mobs, mobs);
         swap(&mut self.drops, drops);
@@ -143,15 +156,46 @@ impl Game {
         }
     }
 
+    pub(crate) fn parked_players(&self) -> impl Iterator<Item = &Someone> {
+        self.elsewhere.iter().flat_map(|p| std::iter::once(&p.seat).chain(&p.others)).filter(|o| o.present)
+    }
+
+    pub(crate) fn parked_player_mut(&mut self, id: u128) -> Option<&mut Someone> {
+        self.elsewhere.iter_mut().flat_map(|p| std::iter::once(&mut p.seat).chain(&mut p.others))
+            .find(|o| o.present && o.me.id() == id)
+    }
+
     /// 实体在没轮到的世界里。
     pub(crate) fn is_elsewhere(&self, id: EntityId) -> bool {
-        self.elsewhere.iter().any(|p| match id {
+        self.parked_dimension(id).is_some()
+    }
+
+    pub(crate) fn parked_dimension(&self, id: EntityId) -> Option<Identifier> {
+        self.elsewhere.iter().find(|p| match id {
             EntityId::Mob(n) => p.mobs.get(n).is_some(),
             EntityId::Item(n) => p.drops.list.iter().any(|i| i.picked.is_none() && i.id == n),
-            // 命令实体由命令引擎拿着，不分世界
+            // 命令实体的名单跟着引擎换，由引擎自己查。
             EntityId::Thing(_) => false,
             EntityId::Player(n) => (p.seat.present && p.seat.id == n) || p.others.iter().any(|o| o.present && o.id == n),
-        })
+        }).map(|p| p.lv.dimension)
+    }
+
+    pub(crate) fn parked_mob(&self, id: u32) -> Option<&sim::mob::Mob> {
+        self.elsewhere.iter().find_map(|p| p.mobs.get(id))
+    }
+
+    pub(crate) fn parked_stack(&self, id: u32) -> Option<&sim::item::Stack> {
+        self.elsewhere.iter().flat_map(|p| &p.drops.list).find(|i| i.picked.is_none() && i.id == id).map(|i| &i.stack)
+    }
+
+    /// anchored eyes 取执行者的眼高，哪怕命令的执行地点已经换了。
+    pub(crate) fn parked_eye(&self, id: EntityId) -> Option<f64> {
+        match id {
+            EntityId::Player(n) => self.parked_players().find(|o| o.id == n).map(|o| o.player.eye_height_target() as f64),
+            EntityId::Mob(n) => self.parked_mob(n).map(|m| m.eye_height()),
+            EntityId::Item(n) => self.parked_stack(n).map(|_| 0.25 * 0.85),
+            _ => None,
+        }
     }
 
     /// 没轮到的世界里的生物和还没捡起的掉落物。

@@ -1,6 +1,8 @@
 //! 物品修饰器，照原版 26.3 `world/level/storage/loot/functions`。
 //!
 //! 原版里没有内容的那几样照原版注册表里没有时的样子（design.md D6）：乐器、药水按写的 id 记到组件里。
+//! 参考 Horizon 833aa39ae 的 `crates/horizon-client/src/game/administration/commands/execute.rs`。
+//! 改动：名字和 NBT 从实际实体读取，动态文字仍在战利品上下文的世界解析。
 
 use super::cond::Who;
 use super::entry::split;
@@ -189,7 +191,7 @@ impl Env<'_, '_> {
         match from {
             From::Entity(w) => {
                 let who = self.who(w)?;
-                Some(entity_nbt::save(self.c.cmds, self.c.host, who).and_then(|c| c.get("CustomName").cloned()))
+                self.read_entity(who, |c, _| entity_nbt::save(c.cmds, c.host, who).and_then(|c| c.get("CustomName").cloned()))
             }
             From::Block => Some(self.block_data()?.get("CustomName").cloned()),
             From::Tool => None,
@@ -206,7 +208,7 @@ impl Env<'_, '_> {
             }
         }
         let Some(who) = who.and_then(|w| self.who(w)).filter(|_| live(t)) else { return t.clone() };
-        let Some(e) = entity::get(self.c.cmds, self.c.host, who) else { return t.clone() };
+        let Some(e) = self.read_entity(who, |_, e| e) else { return t.clone() };
         let s = Source::server(self.c.host).at(&e).with(|s| s.entity = Some(who));
         match component::resolve(self.c, &s, t) {
             Ok(text) => components::of_json(&text.to_json()),
@@ -704,8 +706,8 @@ impl P<'_> {
             "fill_player_head" => {
                 let who = Who::read(need(c, "entity")?)?;
                 Arc::new(move |e, mut i| {
-                    if let Some(p) = e.who(who).filter(|p| i.is("player_head") && p.is_player()) {
-                        let name = entity::plain_name(e.c.cmds, e.c.host, p);
+                    let player = e.who(who).filter(|p| i.is("player_head") && p.is_player());
+                    if let Some(name) = player.and_then(|p| e.read_entity(p, |c, _| entity::plain_name(c.cmds, c.host, p))) {
                         i.set("minecraft:profile", Some(Tag::Compound(Compound::from([("name".to_string(), Tag::String(name))]))));
                     }
                     i
@@ -913,7 +915,7 @@ impl P<'_> {
             Ok(match From::read(t, self.old)? {
                 From::Entity(w) => Arc::new(move |e| {
                     let who = e.who(w)?;
-                    entity_nbt::for_test(e.c.cmds, e.c.host, who).map(Tag::Compound)
+                    e.read_entity(who, |c, _| entity_nbt::for_test(c.cmds, c.host, who)).flatten().map(Tag::Compound)
                 }),
                 From::Block => Arc::new(|e| e.block_data().map(Tag::Compound)),
                 From::Tool => return Err("Unknown element name:tool".into()),

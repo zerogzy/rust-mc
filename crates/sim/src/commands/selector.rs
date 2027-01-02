@@ -1,5 +1,8 @@
 //! 目标选择器，照抄原版 26.3 `commands/arguments/selector/{EntitySelectorParser,EntitySelector}`、`options/EntitySelectorOptions`
 //! （design.md D1）。选得到的是玩家、生物、掉落物和命令实体（`entity::all`）。
+//! 移植 Horizon 833aa39ae，crates/horizon-client/src/game/administration/commands/selector.rs。
+//! select_all、select_in_level 改用宿主访问各维度，按本局实际打开的次序合并。
+//! 同版本 crates/horizon-client-render/src/random_source.rs 的 collections_shuffle 改为命令引擎独享随机源。
 
 use super::advancement::Want;
 use super::args::{Bounds, KindSet, read_id};
@@ -397,32 +400,93 @@ impl Selector {
         self.limit <= 1
     }
 
-    /// `findEntities`；`players` 为真时是 `findPlayers`。
+    /// EntitySelectorOptions 设置了位置、范围或距离时才限于一个世界。
+    fn world_limited(&self) -> bool {
+        self.distance.is_some() || self.origin.iter().chain(&self.delta).any(Option::is_some)
+    }
+
     pub fn find(&self, c: &mut Commands, host: &mut dyn Host, s: &Source, players: bool) -> Res<Vec<EntityId>> {
         if self.at && s.level < PermissionLevel::Gamemasters {
             return Err(err("argument.entity.selector.not_allowed", &[]));
         }
+        let here = host.level().dimension;
+        if host.dimensions().is_empty() || (!self.current && self.world_limited()) {
+            return self.select_all(c, host, s, players, &[here]);
+        }
+        if self.current {
+            let Some(id) = s.entity else { return Ok(Vec::new()) };
+            let dim = entity::resident(c, host, id);
+            return self.select_all(c, host, s, players, &[dim]);
+        }
+        let dims = host.dimensions().to_vec();
+        self.select_all(c, host, s, players, &dims)
+    }
+
+    fn select_all(&self, c: &mut Commands, host: &mut dyn Host, s: &Source, players: bool, dims: &[world::Identifier]) -> Res<Vec<EntityId>> {
+        let online = (players || !self.entities) && !self.world_limited() && !self.current;
+        let mut found = Vec::new();
+        for &dim in dims {
+            if !online && self.order == Order::Arbitrary && found.len() >= self.limit {
+                break;
+            }
+            let mut collect = |c: &mut Commands, host: &mut dyn Host| self.select_in_level(c, host, s, players, &mut found);
+            if dim == host.level().dimension {
+                collect(c, host);
+            } else {
+                let mut visited = false;
+                host.visit_dimension(dim, c, &mut |c, host| {
+                    visited = true;
+                    collect(c, host);
+                });
+                if !visited {
+                    return Err(err("argument.dimension.invalid", &[dim.as_str()]));
+                }
+            }
+        }
+        if online && found.len() > 1 && !c.people.is_empty() {
+            let order: std::collections::HashMap<_, _> = c.people.iter().enumerate().map(|(i, p)| (EntityId::Player(p.0), i)).collect();
+            found.sort_by_key(|p| order.get(&p.0).copied().unwrap_or(usize::MAX));
+        }
+        match self.order {
+            Order::Arbitrary => {}
+            Order::Nearest => found.sort_by(|a, b| a.1.total_cmp(&b.1)),
+            Order::Furthest => found.sort_by(|a, b| b.1.total_cmp(&a.1)),
+            Order::Random => {
+                // 采用 Horizon 可复现模式的独立随机源，用世界种子分流。
+                let random = c.selector_rng.get_or_insert_with(|| levelgen::RandomSource::legacy((host.level().seed ^ 0xBA5E_5E1E_C707) as i64));
+                for i in (1..found.len()).rev() {
+                    found.swap(i, random.next_int_bounded(i as i32 + 1) as usize);
+                }
+            }
+        }
+        Ok(found.into_iter().take(self.limit).map(|(id, _)| id).collect())
+    }
+
+    fn select_in_level(&self, c: &mut Commands, host: &mut dyn Host, s: &Source, players: bool, found: &mut Vec<(EntityId, f64)>) {
         if let Some(n) = &self.name {
             // PlayerList.getPlayerByName 不分大小写
             let id = host.ids().into_iter().find(|id| c.person(*id).is_some_and(|m| m.name.eq_ignore_ascii_case(n)));
-            return Ok(id.map(EntityId::Player).into_iter().collect());
+            found.extend(id.map(|n| (EntityId::Player(n), 0.0)));
+            return;
         }
         if let Some(u) = self.uuid {
             let id = c.by_uuid(u).filter(|id| (!players || id.is_player()) && entity::get(c, host, *id).is_some());
-            return Ok(id.into_iter().collect());
+            found.extend(id.map(|e| (e, 0.0)));
+            return;
         }
         let players = players || !self.entities;
         let at = DVec3::new(self.origin[0].unwrap_or(s.pos.x), self.origin[1].unwrap_or(s.pos.y), self.origin[2].unwrap_or(s.pos.z));
         let area = self.area().map(|(min, max)| Aabb { min: min + at, max: max + at });
         if self.current {
-            let e = s.entity.filter(|e| !players || e.is_player()).and_then(|e| entity::get(c, host, e));
-            return Ok(match e {
-                Some(e) if self.fits(c, host, &e, at, &area) => vec![e.id],
-                _ => Vec::new(),
+            let e = s.entity.filter(|e| !players || e.is_player()).and_then(|id| {
+                entity::get(c, host, id).or_else(|| s.snapshot(id).map(|(_, e)| e))
             });
+            if let Some(e) = e.filter(|e| self.fits(c, host, e, at, &area)) {
+                found.push((e.id, 0.0));
+            }
+            return;
         }
-        let stop = if self.order == Order::Arbitrary { self.limit } else { usize::MAX };
-        let mut found: Vec<(EntityId, f64)> = Vec::new();
+        let stop = if self.order == Order::Arbitrary && (!players || self.world_limited()) { self.limit } else { usize::MAX };
         let list = if players { entity::players(host) } else { entity::all(c, host) };
         for e in list {
             if found.len() >= stop {
@@ -434,19 +498,6 @@ impl Selector {
                 found.push((e.id, e.pos.distance_squared(at)));
             }
         }
-        match self.order {
-            Order::Arbitrary => {}
-            Order::Nearest => found.sort_by(|a, b| a.1.total_cmp(&b.1)),
-            Order::Furthest => found.sort_by(|a, b| b.1.total_cmp(&a.1)),
-            // Collections.shuffle
-            Order::Random => {
-                for i in (1..found.len()).rev() {
-                    found.swap(i, host.level_mut().int(i as i32 + 1) as usize);
-                }
-            }
-        }
-        found.truncate(self.limit);
-        Ok(found.into_iter().map(|e| e.0).collect())
     }
 
     fn fits(&self, c: &mut Commands, host: &mut dyn Host, e: &Entity, at: DVec3, area: &Option<Aabb>) -> bool {
@@ -555,5 +606,5 @@ fn advancements(r: &mut Reader) -> Res<Vec<(String, Want)>> {
 fn holds(c: &mut Commands, host: &mut dyn Host, id: &str, not: bool, e: &Entity, at: DVec3) -> bool {
     let book = c.lib.book.clone();
     let Some(Made::Cond(f)) = book.loot.get(Kind::Predicate, id, &book) else { return false };
-    Ctx::new(c, host).test_loot(&f, Params { origin: at, this: Some(e.id), ..Params::default() }) != not
+    Ctx::new(c, host).test_loot(&f, Params { origin: at, this: Some(e.id), ..Params::default() }).is_ok_and(|value| value != not)
 }

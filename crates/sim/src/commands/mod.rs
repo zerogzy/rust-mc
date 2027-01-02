@@ -77,7 +77,7 @@ use scoreboard::Scoreboard;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use source::Source;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
@@ -133,7 +133,35 @@ pub enum TitleCmd {
 
 /// 引擎要用的一局游戏。改动当场生效。
 pub trait Host {
+    /// 临时访问另一个世界。存在时调用一次，回来时恢复原来的玩家和地形。
+    fn visit_dimension(&mut self, _dimension: world::Identifier, _engine: &mut Commands, _visit: &mut dyn FnMut(&mut Commands, &mut dyn Host)) {
+    }
+
+    /// 只查已经打开的世界，维度名和维度类型名可能不同。
+    fn dimension_kind(&self, name: &str) -> Option<&world::dimension::DimensionType> {
+        let level = self.level();
+        (level.dimension.as_str() == name).then_some(&level.kind)
+    }
+
     fn level(&self) -> &Level;
+    /// 有多个世界时按开服顺序返回全部维度，单世界宿主不分配名单。
+    fn dimensions(&self) -> &[world::Identifier] {
+        &[]
+    }
+    /// 没轮到的世界里，哪个世界有这个玩家、生物或掉落物。
+    fn parked_dimension(&self, _id: EntityId) -> Option<world::Identifier> {
+        None
+    }
+    fn parked_eye(&self, _id: EntityId) -> Option<f64> {
+        None
+    }
+    /// 只读名字时不换世界。
+    fn parked_mob_kind(&self, _id: u32) -> Option<crate::mob::Kind> {
+        None
+    }
+    fn parked_stack(&self, _id: u32) -> Option<&crate::item::Stack> {
+        None
+    }
     fn level_mut(&mut self) -> &mut Level;
     fn view(&self) -> &dyn View;
     fn player(&self) -> &Player;
@@ -395,9 +423,18 @@ pub struct Commands {
     tags: HashMap<EntityId, BTreeSet<String>>,
     /// 命令实体（`marker`、展示实体、`interaction`）和下一个的编号。
     things: Vec<Thing>,
+    /// 只把本世界的命令实体交给交互、渲染和同步。其余按名字保存，撤掉数据包时也不丢。
+    parked_things: BTreeMap<String, Vec<Thing>>,
+    /// 当前和停放列表中的命令实体编号。只接收联机快照的影子直接查有序列表。
+    thing_ids: Option<HashSet<u32>>,
+    things_dimension: Option<world::Identifier>,
     next_thing: u32,
     /// 非玩家实体的 UUID，用到时才给（design.md D2）。
     uuids: HashMap<EntityId, [i32; 4]>,
+    /// 保留同一 UUID 的所有实体，按 `EntityId` 顺序取第一个。
+    uuid_index: BTreeSet<([i32; 4], EntityId)>,
+    /// 选择器洗牌不消耗世界模拟的随机数。
+    selector_rng: Option<levelgen::RandomSource>,
     /// 实体的 NBT 里引擎没有对应东西的键（design.md D3）。
     extra: HashMap<EntityId, nbt::Compound>,
     /// 命令让谁骑着谁：(骑的, 坐骑)，先骑上的在前（commands-entity-actions design.md D3）。
@@ -685,7 +722,13 @@ impl Commands {
 
     /// 补全：`input` 是光标之前的（不带斜杠），返回最后那个词能是什么。
     pub fn suggest(&self, input: &str, level: PermissionLevel) -> Vec<String> {
+        self.suggest_in(input, level, &|| vec![world::dimension::overworld().to_string()])
+    }
+
+    /// 到维度参数时才收集本局的维度名。
+    pub fn suggest_in(&self, input: &str, level: PermissionLevel, dimensions: &dyn Fn() -> Vec<String>) -> Vec<String> {
         self.tree().suggest(input, level, &self.lib.book, &self.packs, &self.me.name, &|n| match n {
+            args::Named::Dimension => dimensions(),
             args::Named::BossBar => self.display.bars.iter().map(|b| b.id.clone()).collect(),
             args::Named::Stopwatch => self.display.watches.keys().cloned().collect(),
             args::Named::PostEffect => display::POST_EFFECTS.map(str::to_string).to_vec(),
@@ -832,17 +875,25 @@ impl Commands {
                 EntityId::Player(_) => return None,
                 EntityId::Mob(n) => format!("mob:{}", nth(mobs, n)?),
                 EntityId::Item(n) => format!("item:{}", nth(items, n)?),
-                EntityId::Thing(n) => format!("thing:{n}"),
+                EntityId::Thing(n) if self.has_thing(n) => format!("thing:{n}"),
+                EntityId::Thing(_) => return None,
             })
         };
         let tags: BTreeMap<String, &BTreeSet<String>> = self.tags.iter().filter_map(|(id, t)| Some((key(id)?, t))).collect();
         let uuids: BTreeMap<String, [i32; 4]> = self.uuids.iter().filter_map(|(id, u)| Some((key(id)?, *u))).collect();
         let extra: BTreeMap<String, String> = self.extra.iter().filter_map(|(id, c)| Some((key(id)?, Tag::Compound(c.clone()).to_string()))).collect();
-        let things: Vec<Value> = self
-            .things
-            .iter()
-            .map(|t| json!({ "id": t.id, "kind": t.kind.id(), "pos": t.pos.to_array(), "rot": [t.yaw, t.pitch], "data": Tag::Compound(t.data.clone()).to_string() }))
-            .collect();
+        let main = world::dimension::overworld();
+        let current = (self.things_dimension.unwrap_or(main).as_str(), &self.things);
+        let mut things = Vec::new();
+        for (dimension, list) in std::iter::once(current).chain(self.parked_things.iter().map(|(k, v)| (k.as_str(), v))) {
+            for t in list {
+                let mut entry = json!({ "id": t.id, "kind": t.kind.id(), "pos": t.pos.to_array(), "rot": [t.yaw, t.pitch], "data": Tag::Compound(t.data.clone()).to_string() });
+                if dimension != main.as_str() {
+                    entry["dimension"] = json!(dimension);
+                }
+                things.push(entry);
+            }
+        }
         let storage: BTreeMap<&String, String> = self.storage.iter().map(|(k, v)| (k, v.to_string())).collect();
         let schedule: Vec<(&String, u64)> = self.schedule.iter().map(|s| (&s.id, s.at.saturating_sub(now))).collect();
         let mut v = json!({ "scoreboard": self.scoreboard, "tags": tags, "storage": storage, "schedule": schedule, "random": self.sequences });
@@ -914,16 +965,27 @@ impl Commands {
             world::log::warn("存档的命令数据是旧写法：生物的标签和分数读不回来".to_string());
         }
         (self.things, self.next_thing) = (Vec::new(), 0);
+        self.parked_things.clear();
+        let mut thing_ids = self.thing_ids.take().unwrap_or_default();
+        thing_ids.clear();
+        let here = self.things_dimension.unwrap_or_else(world::dimension::overworld);
         for t in part::<Vec<Value>>(v, "things") {
             let kind = t["kind"].as_str().and_then(|k| ThingKind::ALL.into_iter().find(|x| x.id() == k));
             let pos = <[f64; 3]>::deserialize(&t["pos"]).ok();
-            let (Some(kind), Some(pos), Some(id)) = (kind, pos, t["id"].as_u64()) else { continue };
+            let id = t["id"].as_u64().and_then(|id| u32::try_from(id).ok());
+            let (Some(kind), Some(pos), Some(id)) = (kind, pos, id) else { continue };
             let rot = <[f32; 2]>::deserialize(&t["rot"]).unwrap_or_default();
             let data = t["data"].as_str().and_then(compound).unwrap_or_default();
-            self.next_thing = self.next_thing.max(id as u32);
-            self.things.push(Thing { id: id as u32, kind, pos: pos.into(), yaw: rot[0], pitch: rot[1], data, slide: DVec3::ZERO });
+            self.next_thing = self.next_thing.max(id);
+            thing_ids.insert(id);
+            let dimension = t["dimension"].as_str().unwrap_or("minecraft:overworld");
+            let list = if dimension == here.as_str() { &mut self.things } else { self.parked_things.entry(dimension.to_owned()).or_default() };
+            list.push(Thing { id, kind, pos: pos.into(), yaw: rot[0], pitch: rot[1], data, slide: DVec3::ZERO });
         }
         self.things.sort_by_key(|t| t.id);
+        for list in self.parked_things.values_mut() {
+            list.sort_by_key(|t| t.id);
+        }
         // 存档里的名字 → 现在的编号；没跟着存回来的是 None
         let me = self.myself();
         let find = |key: &str| {
@@ -934,14 +996,16 @@ impl Commands {
                 "player" => hosted.then_some(me),
                 "mob" => live(false).map(EntityId::Mob),
                 "item" => live(true).map(EntityId::Item),
-                "thing" => Some(EntityId::Thing(n as u32)),
+                "thing" => u32::try_from(n).ok().filter(|id| thing_ids.contains(id)).map(EntityId::Thing),
                 _ => None,
             }
         };
         self.tags = part::<BTreeMap<String, BTreeSet<String>>>(v, "tags").into_iter().filter_map(|(k, t)| Some((find(&k)?, t))).collect();
         self.uuids = part::<BTreeMap<String, [i32; 4]>>(v, "uuids").into_iter().filter_map(|(k, u)| Some((find(&k)?, u))).collect();
+        self.uuid_index = self.uuids.iter().map(|(&id, &u)| (u, id)).collect();
         self.extra = part::<BTreeMap<String, String>>(v, "extra").into_iter().filter_map(|(k, s)| Some((find(&k)?, compound(&s)?))).collect();
         self.riding = part::<Vec<[String; 2]>>(v, "riding").iter().filter_map(|[a, b]| Some((find(a)?, find(b)?))).collect();
+        self.thing_ids = Some(thing_ids);
         self.storage = part::<BTreeMap<String, String>>(v, "storage")
             .into_iter()
             .filter_map(|(k, s)| match compound(&s) {

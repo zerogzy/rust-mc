@@ -22,6 +22,7 @@ mod game_tick;
 mod global_state;
 mod item_cooldowns;
 mod item_data;
+mod level_commands;
 mod level_set;
 mod levels;
 mod limited_crafting;

@@ -1,8 +1,11 @@
 //! `team`、`teammsg`（`tm`）、`trigger`，照抄原版 26.3 `TeamCommand`、`TeamMsgCommand`、`TriggerCommand`。
+//! 队伍消息收件人参考 Horizon 833aa39ae `crates/horizon-client/src/game/administration/commands/misc.rs`。
+//! 改动：用本仓库的全服在线名单筛选收件人，通过 `Host::send_to` 按 UUID 投递。
 
 use super::Res;
 use super::scoreboard::{objective, shown};
 use crate::commands::args::Ty;
+use crate::commands::entities::split;
 use crate::commands::entity::EntityId;
 use crate::commands::exec::{Ctx, Run, Tally, Who};
 use crate::commands::source::Source;
@@ -234,20 +237,26 @@ fn affix(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
 
 fn message(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let from = s.entity.ok_or_else(|| err("permissions.requires.entity", &[]))?;
-    let Some((name, t)) = c.cmds.team_of(from) else { return Err(err("commands.teammsg.failed.noteam", &[])) };
-    let (name, shown) = (name.clone(), t.shown());
-    // 收得到的：自己和同队的玩家
-    let mut to: Vec<EntityId> = c.host.ids().into_iter().map(EntityId::Player).collect();
-    to.retain(|e| *e == from || c.cmds.team_of(*e).is_some_and(|p| *p.0 == name));
+    let sender = |c: &mut Ctx| {
+        let (name, team) = c.cmds.team_of(from)?;
+        Some((name.clone(), team.shown(), s.name(c.cmds, c.host), c.cmds.uuid_of(from).filter(|_| from.is_player())))
+    };
+    // 换维度以后，上面坐的可能是替身，到发件人所在的世界取他的身份。
+    let sender = if from.is_player() { c.on(from, sender)? } else { sender(c) };
+    let Some((team, shown, who, from_uuid)) = sender else { return Err(err("commands.teammsg.failed.noteam", &[])) };
+    let to: Vec<_> = c.host.players().into_iter().filter_map(|(id, name)| {
+        let sent = Some(split(id)) == from_uuid;
+        let teammate = c.cmds.scoreboard.team_of(&name).is_some_and(|(name, _)| *name == team);
+        (sent || teammate).then_some((id, sent))
+    }).collect();
     if to.is_empty() {
         return Ok(0);
     }
     let text = c.message_text(s, a.message("message")?)?;
-    let who = s.name(c.cmds, c.host);
-    for &e in &to {
-        let key = if e == from { "chat.type.team.sent" } else { "chat.type.team.text" };
+    for &(id, sent) in &to {
+        let key = if sent { "chat.type.team.sent" } else { "chat.type.team.text" };
         let line = Text::with(key, texts![&shown, &who, &text]);
-        c.on(e, |c| c.host.message(line));
+        c.host.send_to(id, line);
     }
     Ok(to.len() as i32)
 }

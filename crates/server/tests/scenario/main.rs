@@ -16,6 +16,7 @@ mod entity_sync;
 mod experience_orbs;
 mod integrated_server;
 mod lan_guests;
+mod level_commands;
 mod level_set;
 mod level_set_jar;
 mod level_storage;

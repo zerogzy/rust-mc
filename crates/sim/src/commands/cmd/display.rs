@@ -80,14 +80,14 @@ fn waypoint() -> Node {
 }
 
 fn list(c: &mut Ctx, s: &Source, _: &Args) -> Res<i32> {
-    const DIMENSION: &str = "minecraft:overworld";
+    let dimension = s.dimension.as_str();
     let all = c.cmds.transmitters(c.host);
     if all.is_empty() {
-        c.success(s, "commands.waypoint.list.empty", &[DIMENSION]);
+        c.success(s, "commands.waypoint.list.empty", &[dimension]);
         return Ok(0);
     }
     let names = Text::list(all.iter().map(|e| c.name(*e)));
-    c.success_with(s, "commands.waypoint.list.success", texts![all.len(), DIMENSION, names]);
+    c.success_with(s, "commands.waypoint.list.success", texts![all.len(), dimension, names]);
     Ok(all.len() as i32)
 }
 
@@ -189,7 +189,7 @@ fn remove_effect(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
 
 fn list_effects(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let who = c.player(s, a.target("target")?)?;
-    let (me, all) = (c.name(who), c.on(who, |c| c.cmds.display.effects.clone()));
+    let (me, all) = (c.name(who), c.on(who, |c| c.cmds.display.effects.clone())?);
     if all.is_empty() {
         c.success_with(s, "commands.posteffect.list.empty", vec![me]);
     } else {

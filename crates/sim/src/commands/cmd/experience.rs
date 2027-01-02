@@ -65,7 +65,7 @@ fn query(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let n = c.on(who, |c| {
         let x = &c.host.player().xp;
         if levels { x.level } else { x.points() }
-    });
+    })?;
     let who = c.name(who);
     c.success_with(s, if a.has("levels") { "commands.experience.query.levels" } else { "commands.experience.query.points" }, texts![who, n]);
     Ok(n)

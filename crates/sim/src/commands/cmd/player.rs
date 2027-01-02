@@ -1,5 +1,7 @@
 //! 改玩家和实体的命令：`give`、`clear`、`teleport`（`tp`）、`gamemode`、`effect`，照抄原版 26.3 `GiveCommand`、
 //! `ClearInventoryCommands`、`TeleportCommand`、`GameModeCommand`、`EffectCommands`。
+//! 参考 Horizon 833aa39ae 的 `command_host/effects.rs`、`execute.rs`（`crates/horizon-client/src/game/administration/commands` 下）。
+//! 改动：效果在 `Ctx::beside` 内直接读写目标，回命令源世界按原有规则汇报。
 
 use super::{Res, spawnable};
 use crate::commands::args::Ty;
@@ -142,7 +144,7 @@ pub(super) fn move_to(c: &mut Ctx, e: EntityId, pos: DVec3, keep: BVec3, rot: Op
     c.cmds.dismount(c.host, e, false);
     if e.is_player() {
         // ServerPlayer.teleportTo（resetCamera）
-        c.on(e, |c| c.cmds.watch_from(c.host, None));
+        c.on(e, |c| c.cmds.watch_from(c.host, None))?;
     }
     // 没在滑翔的竖直速度清掉
     let slow = |v: DVec3, glide: bool| DVec3::select(keep & BVec3::new(true, glide, true), v, DVec3::ZERO);
@@ -170,7 +172,7 @@ pub(super) fn move_to(c: &mut Ctx, e: EntityId, pos: DVec3, keep: BVec3, rot: Op
                 }
             }
             c.host.teleported(turn);
-        }),
+        })?,
         EntityId::Item(id) => {
             if let Some(mut v) = c.host.item(id) {
                 (v.pos, v.vel) = (pos, slow(v.vel, false));
@@ -207,7 +209,7 @@ pub(super) fn move_to(c: &mut Ctx, e: EntityId, pos: DVec3, keep: BVec3, rot: Op
 pub(super) fn turn(c: &mut Ctx, e: EntityId, (yaw, pitch): (f32, f32), how: crate::commands::Rotation) {
     let pitch = pitch.clamp(-90.0, 90.0);
     match e {
-        EntityId::Player(_) => c.on(e, |c| {
+        EntityId::Player(_) => c.on_here(e, |c| {
             let p = c.host.player_mut();
             (p.y_rot, p.x_rot) = (yaw, pitch);
             (p.y_head_rot, p.y_head_rot_o) = (yaw, yaw);
@@ -233,6 +235,7 @@ fn tp_pos(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let to = a.coords("location")?;
     let pos = to.pos(s, c.host);
     let list = c.entities_or_self(s, a, "targets")?;
+    c.all_in(c.host.level().dimension, &list)?;
     let rot = a.opt_coords("rotation").map(|r| r.rotation(s));
     // 坐标里先俯仰后偏航
     let rel = match a.opt_coords("rotation") {
@@ -253,7 +256,11 @@ fn tp_pos(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     for e in list {
         move_to(c, e, pos, keep, rot, rel)?;
         // LookAt.perform：挪过去以后，从来源的锚点那里看
-        let target = looked.and_then(|(t, anchor)| entity::get(c.cmds, c.host, t).map(|t| anchored(&t, anchor))).or(point);
+        let target = if let Some((id, anchor)) = looked {
+            c.beside(id, |c| Ok(entity::get(c.cmds, c.host, id).map(|t| anchored(&t, anchor))))?
+        } else {
+            point
+        };
         if let (Some(target), Some(me)) = (target, entity::get(c.cmds, c.host, e)) {
             let r = look(anchored(&me, s.anchor), target);
             let how = crate::commands::Rotation::Look { eyes: s.anchor == Anchor::Eyes, at: target, target: looked.map(|(id, a)| (id, a == Anchor::Eyes)) };
@@ -269,6 +276,9 @@ fn tp_pos(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
 fn tp_entity(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let list = c.entities_or_self(s, a, "targets")?;
     let to = c.entity(s, a.target("destination")?)?;
+    let here = c.host.level().dimension;
+    c.all_in(here, &list)?;
+    c.all_in(here, &[to])?;
     let mut tally = Tally::default();
     for e in list {
         if let Some(t) = entity::get(c.cmds, c.host, to) {
@@ -309,7 +319,7 @@ fn gamemode(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
                 c.host.message(Text::with("gameMode.changed", texts![&name]));
             }
             true
-        });
+        })?;
         if !changed {
             continue;
         }
@@ -326,11 +336,11 @@ fn gamemode(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
 
 // ---------------- 效果 ----------------
 
-fn effects_of(c: &Ctx, e: EntityId) -> Vec<MobEffectInstance> {
+fn effects_of(c: &Ctx, e: EntityId) -> Option<Vec<MobEffectInstance>> {
     match e {
-        EntityId::Player(n) => c.host.body(n).map_or(Vec::new(), |p| p.vitals.effects.iter().map(|x| MobEffectInstance::new(x.0, x.1, x.2)).collect()),
-        EntityId::Mob(id) => c.host.mobs().get(id).map_or(Vec::new(), |m| m.effects.clone()),
-        EntityId::Item(_) | EntityId::Thing(_) => Vec::new(),
+        EntityId::Player(n) => c.host.body(n).map(|p| p.vitals.effects.iter().map(|x| MobEffectInstance::new(x.0, x.1, x.2)).collect()),
+        EntityId::Mob(id) => c.host.mobs().get(id).map(|m| m.effects.clone()),
+        EntityId::Item(_) | EntityId::Thing(_) => None,
     }
 }
 
@@ -347,19 +357,24 @@ fn give_effect(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
         if matches!(e, EntityId::Item(_) | EntityId::Thing(_)) {
             continue;
         }
-        // LivingEntity.addEffect 返回有没有变
-        let old = effects_of(c, e).into_iter().find(|x| x.effect == effect);
-        let changed = old.is_none_or(|o| new.amplifier > o.amplifier || new.amplifier == o.amplifier && new.duration > o.duration);
-        match e {
-            EntityId::Player(n) => {
-                if let Some(p) = c.host.body_mut(n) {
-                    p.add_effect(new);
+        let (who, changed) = c.beside(e, |c| {
+            let Some(effects) = effects_of(c, e) else { return Ok((Who::Entity(e), false)) };
+            // LivingEntity.addEffect 返回有没有变
+            let old = effects.into_iter().find(|x| x.effect == effect);
+            let changed = old.is_none_or(|o| new.amplifier > o.amplifier || new.amplifier == o.amplifier && new.duration > o.duration);
+            let who = if changed { Who::Shown(c.name(e)) } else { Who::Entity(e) };
+            match e {
+                EntityId::Player(n) => {
+                    if let Some(p) = c.host.body_mut(n) {
+                        p.add_effect(new);
+                    }
                 }
+                EntityId::Mob(id) => c.host.with_mobs(&mut |mobs, v| mobs.give_effect(v, id, new)),
+                EntityId::Item(_) | EntityId::Thing(_) => {}
             }
-            EntityId::Mob(id) => c.host.with_mobs(&mut |mobs, v| mobs.give_effect(v, id, new)),
-            EntityId::Item(_) | EntityId::Thing(_) => {}
-        }
-        tally.add(Who::Entity(e), changed as i32);
+            Ok((who, changed))
+        })?;
+        tally.add(who, changed as i32);
     }
     let name = Text::key(effect.key());
     let time = if ticks == FOREVER { 0 } else { ticks / 20 };
@@ -371,23 +386,31 @@ fn clear_effect(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let only = a.opt_effect("effect");
     let mut tally = Tally::default();
     for e in c.entities_or_self(s, a, "targets")? {
-        let gone: Vec<_> = effects_of(c, e).into_iter().map(|x| x.effect).filter(|x| only.is_none_or(|o| o == *x)).collect();
-        tally.add(Who::Entity(e), !gone.is_empty() as i32);
-        for x in gone {
-            match e {
-                EntityId::Player(n) => {
-                    if let Some(p) = c.host.body_mut(n) {
-                        p.remove_effect(x);
-                    }
-                }
-                EntityId::Mob(id) => c.host.with_mobs(&mut |mobs, _| {
-                    if let Some(i) = mobs.find(id) {
-                        mobs.list[i].effects.retain(|y| y.effect != x);
-                    }
-                }),
-                EntityId::Item(_) | EntityId::Thing(_) => {}
-            }
+        if matches!(e, EntityId::Item(_) | EntityId::Thing(_)) {
+            continue;
         }
+        let (who, changed) = c.beside(e, |c| {
+            let gone: Vec<_> = effects_of(c, e).unwrap_or_default().into_iter().map(|x| x.effect).filter(|x| only.is_none_or(|o| o == *x)).collect();
+            let changed = !gone.is_empty();
+            let who = if changed { Who::Shown(c.name(e)) } else { Who::Entity(e) };
+            for x in gone {
+                match e {
+                    EntityId::Player(n) => {
+                        if let Some(p) = c.host.body_mut(n) {
+                            p.remove_effect(x);
+                        }
+                    }
+                    EntityId::Mob(id) => c.host.with_mobs(&mut |mobs, _| {
+                        if let Some(i) = mobs.find(id) {
+                            mobs.list[i].effects.retain(|y| y.effect != x);
+                        }
+                    }),
+                    EntityId::Item(_) | EntityId::Thing(_) => {}
+                }
+            }
+            Ok((who, changed))
+        })?;
+        tally.add(who, changed as i32);
     }
     match only {
         Some(e) => {

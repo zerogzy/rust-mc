@@ -199,7 +199,7 @@ fn save_here(cmds: &mut Commands, host: &mut dyn Host, id: EntityId) -> Option<C
                 ("foodExhaustionLevel".to_string(), Tag::Float(v.exhaustion)),
                 ("foodTickTimer".to_string(), Tag::Int(v.food_timer)),
                 ("playerGameType".to_string(), Tag::Int(mode)),
-                ("Dimension".to_string(), Tag::String("minecraft:overworld".into())),
+                ("Dimension".to_string(), Tag::String(host.level().dimension.to_string())),
                 ("SelectedItemSlot".to_string(), Tag::Int(host.selected() as i32)),
                 ("XpLevel".to_string(), Tag::Int(p.xp.level)),
                 ("XpP".to_string(), Tag::Float(p.xp.progress)),
@@ -578,7 +578,7 @@ fn spawn_one(cmds: &mut Commands, host: &mut dyn Host, ty: EType, pos: DVec3, nb
         EType::Thing(kind) => EntityId::Thing(cmds.add_thing(kind, pos)),
     };
     if let Some(u) = uuid {
-        cmds.uuids.insert(id, u);
+        cmds.set_uuid(id, u);
     }
     // 召唤的位置盖过 NBT 里的 Pos，朝向用 NBT 里的；生物没写的键留着刚生出来的样子
     let plain = nbt.is_empty();

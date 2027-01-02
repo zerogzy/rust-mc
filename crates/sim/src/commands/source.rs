@@ -12,7 +12,11 @@ use std::rc::Rc;
 
 #[derive(Clone)]
 pub(crate) struct Source {
+    /// 执行地点的维度，可能和执行者所在维度不同。
+    pub dimension: world::Identifier,
     pub entity: Option<EntityId>,
+    /// 函数移除执行者后，仍可用 @s 取得原来的位置和维度。
+    pub executor: Option<Rc<Cell<(world::Identifier, Entity)>>>,
     pub pos: DVec3,
     pub yaw: f32,
     pub pitch: f32,
@@ -33,13 +37,15 @@ impl Source {
     /// 正换在上面的玩家（`me`，[`super::Commands::myself`]）发的命令。
     pub fn player(host: &dyn Host, me: EntityId, level: PermissionLevel) -> Self {
         let p = host.player();
-        Self { entity: Some(me), pos: p.pos, yaw: p.y_rot, pitch: p.x_rot, anchor: Anchor::Feet, level, silent: false, traced: false, console: false, rcon: false, callbacks: Vec::new() }
+        Self { dimension: host.level().dimension, entity: Some(me), executor: None, pos: p.pos, yaw: p.y_rot, pitch: p.x_rot, anchor: Anchor::Feet, level, silent: false, traced: false, console: false, rcon: false, callbacks: Vec::new() }
     }
 
     /// 每刻函数、排期函数的执行者（`ServerFunctionManager.getGameLoopSender`）。
     pub fn server(host: &dyn Host) -> Self {
         Self {
+            dimension: host.level().dimension,
             entity: None,
+            executor: None,
             pos: host.spawn_point(),
             yaw: 0.0,
             pitch: 0.0,
@@ -66,6 +72,21 @@ impl Source {
     /// 不是玩家、实体发的时候叫什么。
     pub fn own_name(&self) -> &'static str {
         if self.rcon { "Rcon" } else { "Server" }
+    }
+
+    pub fn as_entity(&self, dim: world::Identifier, e: Entity) -> Self {
+        // 26.3 CommandSourceStack.withEntity：同一执行者沿用原引用，外层函数也能看到移除时的位置。
+        if self.entity == Some(e.id) && self.snapshot(e.id).is_some() {
+            return self.clone();
+        }
+        self.with(|s| {
+            s.entity = Some(e.id);
+            s.executor = Some(Rc::new(Cell::new((dim, e))));
+        })
+    }
+
+    pub fn snapshot(&self, id: EntityId) -> Option<(world::Identifier, Entity)> {
+        self.executor.as_deref().map(Cell::get).filter(|(_, e)| e.id == id)
     }
 
     pub fn with(&self, f: impl FnOnce(&mut Self)) -> Self {
@@ -129,7 +150,7 @@ pub(crate) enum Callback {
     Score { names: Rc<[String]>, objective: Rc<str>, result: bool },
     /// `store … storage`
     /// `execute store … entity|block|storage`
-    Data { place: Rc<super::cmd::data::Place>, path: Rc<NbtPath>, num: Num, scale: f64, result: bool },
+    Data { dimension: world::Identifier, place: Rc<super::cmd::data::Place>, path: Rc<NbtPath>, num: Num, scale: f64, result: bool },
     /// `execute store … bossbar`：存成上限还是值。
     Bar { id: Rc<str>, max: bool, result: bool },
     /// 记进 `Outcome::results`。

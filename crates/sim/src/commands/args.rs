@@ -75,8 +75,7 @@ pub(crate) enum Ty {
     Rotation,
     Swizzle,
     Anchor,
-    /// `goes` 为真时要去那个维度（没有的算缺），为假时只是比一比。
-    Dimension { goes: bool },
+    Dimension,
     Heightmap,
     Biome,
     /// id 或 `#标签`，执行时才查有没有（`ResourceOrTagKeyArgument`）。
@@ -132,6 +131,7 @@ pub(crate) enum Ty {
 /// [`Ty::Named`] 是哪一种。
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Named {
+    Dimension,
     BossBar,
     Stopwatch,
     PostEffect,
@@ -615,13 +615,7 @@ impl Ty {
                 let s = r.read_unquoted();
                 Arg::Anchor(one_of(r, &s, &[("feet", Anchor::Feet), ("eyes", Anchor::Eyes)], "argument.anchor.invalid", start)?)
             }
-            Ty::Dimension { goes } => {
-                let id = read_id(r)?;
-                if goes && matches!(id.as_str(), "minecraft:the_nether" | "minecraft:the_end") {
-                    missing.fatal.push(format!("维度 {id}"));
-                }
-                Arg::Str(id)
-            }
+            Ty::Dimension => Arg::Str(read_id(r)?),
             Ty::Heightmap => {
                 let s = r.read_unquoted();
                 const ALL: [&str; 4] = ["world_surface", "ocean_floor", "motion_blocking", "motion_blocking_no_leaves"];

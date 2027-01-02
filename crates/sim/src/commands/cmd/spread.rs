@@ -89,6 +89,7 @@ fn spread(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let top = a.opt_int("maxHeight").unwrap_or(height.end());
     let teams = a.bool("respectTeams")?;
     let who = c.entities(s, a.target("targets")?)?;
+    c.all_in(c.host.level().dimension, &who)?;
     if top < height.min_y() {
         return Err(err("commands.spreadplayers.failed.invalid.height", &[&top.to_string(), &height.min_y().to_string()]));
     }

@@ -2,6 +2,8 @@
 //! CallFunction,FallthroughTask,IsolatedCall}`、`server/commands/{FunctionCommand,ReturnCommand}`、
 //! `ExecuteCommand.ExecuteIfFunctionCustomModifier`（design.md D4）。
 //! 改动：回调写成枚举（`source::Callback`）；函数的各行、一条命令的各个执行者不一次全排进队，一个做完再排下一个，次序一样。
+//! 移植 Horizon 833aa39ae 的 crates/horizon-client/src/game/administration/commands/execute.rs 中的 with_source。
+//! 命令源随队列传递，进入和恢复维度交给宿主的 Game::in_level。
 
 use super::args::{Holder, Message};
 use super::entity::{self, EntityId};
@@ -132,30 +134,79 @@ impl<'a> Ctx<'a> {
     }
 
     /// 让 `e` 换到上面来跑 `f`，见 [`entity::on`]。
-    pub fn on<R>(&mut self, e: EntityId, f: impl FnOnce(&mut Self) -> R) -> R {
-        let back = entity::turn(self.cmds, self.host, e);
-        let r = f(self);
-        if let Some(b) = back {
-            entity::turn(self.cmds, self.host, b);
-        }
-        r
+    pub fn on<R>(&mut self, e: EntityId, f: impl FnOnce(&mut Ctx) -> R) -> Res<R> {
+        self.beside(e, |c| Ok(c.on_here(e, f)))
     }
 
-    /// 让执行者换到上面来跑 `f`；执行者不是玩家时不换。
-    fn on_source<R>(&mut self, s: &Source, f: impl FnOnce(&mut Self) -> R) -> R {
-        match s.entity {
-            Some(e) => self.on_settled(e, f),
-            None => f(self),
+    /// 已在目标世界。换人期间发生异常也要先恢复原来的玩家。
+    pub fn on_here<R>(&mut self, e: EntityId, f: impl FnOnce(&mut Self) -> R) -> R {
+        let Some(back) = entity::turn(self.cmds, self.host, e) else { return f(self) };
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(self)));
+        entity::turn(self.cmds, self.host, back);
+        match result {
+            Ok(r) => r,
+            Err(panic) => std::panic::resume_unwind(panic),
         }
+    }
+
+    /// DimensionArgument.getDimension。不能把未打开的世界当成条件为假。
+    pub fn dimension(&self, name: &str) -> Res<(world::Identifier, &world::dimension::DimensionType)> {
+        world::Identifier::get(name).zip(self.host.dimension_kind(name))
+            .ok_or_else(|| err("argument.dimension.invalid", &[name]))
+    }
+
+    /// 队列和执行结果属于这一次命令。只把执行期间借用的世界临时换掉。
+    pub fn in_dimension<R>(&mut self, dimension: world::Identifier, f: impl FnOnce(&mut Ctx) -> Res<R>) -> Res<R> {
+        if self.host.level().dimension == dimension {
+            return f(self);
+        }
+        let mut result = None;
+        let mut action = Some(f);
+        self.host.visit_dimension(dimension, self.cmds, &mut |cmds, host| {
+            let Some(f) = action.take() else { return };
+            let mut inner = Ctx {
+                cmds, host, origin: self.origin, reader: self.reader,
+                feedback: std::mem::take(&mut self.feedback),
+                results: std::mem::take(&mut self.results),
+                error: self.error.take(), trace: self.trace.take(),
+            };
+            result = Some(f(&mut inner));
+            self.feedback = inner.feedback;
+            self.results = inner.results;
+            self.error = inner.error;
+            self.trace = inner.trace;
+        });
+        result.unwrap_or_else(|| Err(err("argument.dimension.invalid", &[dimension.as_str()])))
+    }
+
+    /// Horizon execute.rs 的 beside：只在访问目标期间换到它的世界。
+    pub fn beside<R>(&mut self, id: EntityId, f: impl FnOnce(&mut Ctx) -> Res<R>) -> Res<R> {
+        self.in_dimension(entity::resident(self.cmds, self.host, id), f)
+    }
+
+    /// 实体还不能换世界（entity-travel 之前）：`ids` 里有不在 `dimension` 的就报错。传送类命令在改任何东西之前查。
+    pub fn all_in(&self, dimension: world::Identifier, ids: &[EntityId]) -> Res<()> {
+        if ids.iter().all(|&e| entity::resident(self.cmds, self.host, e) == dimension) {
+            Ok(())
+        } else {
+            Err(CommandError::new(Text::literal("暂不支持跨维度传送".to_string())))
+        }
+    }
+
+    fn on_source<R>(&mut self, s: &Source, f: impl FnOnce(&mut Ctx) -> Res<R>) -> Res<R> {
+        self.in_dimension(s.dimension, |c| match s.entity {
+            Some(e) if e.is_player() && c.host.parked_dimension(e).is_none() => c.on_settled(e, f),
+            _ => f(c),
+        })
     }
 
     /// 同 [`Self::on`]，`f` 里记下的事（受伤、合成、物品栏变了）算换上来的那个人的：换之前、换回去之前各结算一次。
-    pub fn on_settled<R>(&mut self, e: EntityId, f: impl FnOnce(&mut Self) -> R) -> R {
+    pub fn on_settled<R>(&mut self, e: EntityId, f: impl FnOnce(&mut Ctx) -> R) -> R {
         if !e.is_player() || e == self.cmds.myself() {
             return f(self);
         }
         self.cmds.settle(self.host);
-        self.on(e, |c| {
+        self.on_here(e, |c| {
             let r = f(c);
             c.cmds.settle(c.host);
             r
@@ -163,10 +214,10 @@ impl<'a> Ctx<'a> {
     }
 
     /// 让这几个玩家依次换到上面来跑 `f`，数各人的结果。前面的人做完了，后面的报错也不退回去，同原版。
-    pub fn each(&mut self, who: &[EntityId], mut f: impl FnMut(&mut Self) -> Res<i32>) -> Res<Tally> {
+    pub fn each(&mut self, who: &[EntityId], mut f: impl FnMut(&mut Ctx) -> Res<i32>) -> Res<Tally> {
         let mut tally = Tally::default();
         for &e in who {
-            let n = self.on_settled(e, &mut f)?;
+            let n = self.beside(e, |c| c.on_settled(e, &mut f))?;
             tally.add(Who::Entity(e), n);
         }
         Ok(tally)
@@ -220,7 +271,7 @@ impl<'a> Ctx<'a> {
     /// `sendSystemMessage`、`sendChatMessage`：不看规则。执行者是玩家就说给他，不是才说给发命令的人。
     pub fn system(&mut self, s: &Source, text: Text) {
         match s.entity.filter(|e| e.is_player() && !s.silent && !(s.traced && self.trace.is_some())) {
-            Some(e) => self.on(e, |c| c.host.message(text)),
+            Some(e) => { let _ = self.on(e, |c| c.host.message(text)); }
             None => self.tell_sender(s, text),
         }
     }
@@ -234,7 +285,7 @@ impl<'a> Ctx<'a> {
             // 控制台没有聊天栏
             self.feedback.push(Feedback::Success(text));
         } else {
-            self.on(self.origin, |c| c.host.message(text));
+            let _ = self.on(self.origin, |c| c.host.message(text));
         }
     }
 
@@ -471,7 +522,9 @@ impl<'a> Ctx<'a> {
                                 next.extend(v);
                             }
                             Err(e) => {
-                                self.fail(s, e, mods.forked);
+                                // BuildContexts 给重定向传空回调。只记本地 Outcome，不执行 store。
+                                let failed = s.with(|s| s.callbacks.retain(|cb| matches!(cb, Callback::Top)));
+                                self.fail(&failed, e, mods.forked);
                                 if !mods.forked {
                                     return;
                                 }
@@ -549,7 +602,7 @@ impl<'a> Ctx<'a> {
     fn custom(&mut self, q: &mut Queue, frame: &Rc<Frame>, stage: &Stage, mods: Mods, s: &Source) {
         match stage.exec {
             Some(Exec::Function) => {
-                if let Err(e) = self.function(q, frame, stage, mods, s) {
+                if let Err(e) = self.on_source(s, |c| c.function(q, frame, stage, mods, s)) {
                     self.fail(s, e, mods.forked);
                 }
             }
@@ -565,7 +618,7 @@ impl<'a> Ctx<'a> {
                 q.discard(frame);
             }
             Some(Exec::Trace) => {
-                if let Err(e) = self.trace_function(q, frame, stage, mods, s) {
+                if let Err(e) = self.on_source(s, |c| c.trace_function(q, frame, stage, mods, s)) {
                     self.fail(s, e, mods.forked);
                 }
             }
@@ -689,12 +742,13 @@ impl<'a> Ctx<'a> {
                         self.cmds.set_score(self.host, n, objective, stored(*result));
                     }
                 }
-                Callback::Data { place, path, num, scale, result } => {
+                Callback::Data { dimension, place, path, num, scale, result } => {
                     // 原版把读不到、写不进去的错吞掉
-                    if let Ok(mut root) = place.load(self) {
+                    let _ = self.in_dimension(*dimension, |c| {
+                        let mut root = place.load(c)?;
                         let _ = path.set(&mut root, &num.tag(stored(*result) as f64 * scale));
-                        let _ = place.store(self, root);
-                    }
+                        place.store(c, root)
+                    });
                 }
                 // 中途删掉了的血条，原版改的是那个已经没人用的对象
                 Callback::Bar { id, max, result } => {

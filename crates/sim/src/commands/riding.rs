@@ -3,6 +3,8 @@
 //!
 //! 命令骑上去的记在 `Commands::riding` 里，按先后。玩家骑上了鞍的猪、驯鹿（`Host::riding`）和生物摞在生物头上（`Mob::on`）
 //! 是引擎本来就有的，问“骑着谁”时三处一起看。
+//! 参考 Horizon 833aa39ae 的 `crates/horizon-client/src/game/administration/commands/world_cmds/ride.rs`。
+//! 改动：本引擎切换世界时暂存命令实体，清理骑乘关系前用 `entity::stored` 检查它们是否仍有记录。
 
 use super::entity::{self, EType, Entity, EntityId};
 use super::{Commands, Host};
@@ -210,7 +212,7 @@ impl Commands {
         if self.riding.is_empty() {
             return;
         }
-        let gone: Vec<EntityId> = self.riding.iter().flat_map(|r| [r.0, r.1]).filter(|e| entity::get(self, host, *e).is_none() && !host.elsewhere(*e)).collect();
+        let gone: Vec<EntityId> = self.riding.iter().flat_map(|r| [r.0, r.1]).filter(|&id| !entity::stored(self, host, id)).collect();
         for id in gone {
             self.unlink(id);
         }

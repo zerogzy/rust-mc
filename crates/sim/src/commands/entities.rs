@@ -399,9 +399,41 @@ impl Commands {
         &self.things
     }
 
+    /// 只换命令实体。编号、标签和计分板全服共享。
+    pub fn turn_things(&mut self, from: world::Identifier, to: world::Identifier) {
+        self.things_dimension = Some(to);
+        // 保留空槽，反复换世界时复用名字和树节点。
+        if self.things.capacity() != 0 {
+            self.index_things();
+            let list = std::mem::take(&mut self.things);
+            if let Some(slot) = self.parked_things.get_mut(from.as_str()) {
+                *slot = list;
+            } else {
+                self.parked_things.insert(from.to_string(), list);
+            }
+        }
+        if let Some(slot) = self.parked_things.get_mut(to.as_str()) {
+            self.things = std::mem::take(slot);
+        }
+    }
+
     /// 联机的影子：整份换成收到的，按编号排好的。
     pub fn show_things(&mut self, things: Vec<Thing>) {
+        if let Some(ids) = &mut self.thing_ids {
+            for thing in &self.things {
+                ids.remove(&thing.id);
+            }
+            ids.extend(things.iter().map(|thing| thing.id));
+        }
         self.things = things;
+    }
+
+    fn index_things(&mut self) -> &mut HashSet<u32> {
+        self.thing_ids.get_or_insert_with(|| self.things.iter().map(|thing| thing.id).collect())
+    }
+
+    pub(super) fn has_thing(&self, id: u32) -> bool {
+        self.thing_ids.as_ref().map_or_else(|| self.thing(id).is_some(), |ids| ids.contains(&id))
     }
 
     pub fn thing(&self, id: u32) -> Option<&Thing> {
@@ -416,8 +448,10 @@ impl Commands {
     /// 放一个命令实体，得到编号。
     pub(crate) fn add_thing(&mut self, kind: ThingKind, pos: DVec3) -> u32 {
         self.next_thing += 1;
-        self.things.push(Thing::new(self.next_thing, kind, pos));
-        self.next_thing
+        let id = self.next_thing;
+        self.index_things().insert(id);
+        self.things.push(Thing::new(id, kind, pos));
+        id
     }
 
     /// 去掉一个实体在引擎里记的东西；命令实体连它自己一起去掉。分数照 `Scoreboard.entityRemoved` 清掉。
@@ -425,13 +459,23 @@ impl Commands {
         if id.is_player() {
             return;
         }
-        if let EntityId::Thing(n) = id {
-            self.things.retain(|t| t.id != n);
+        if let EntityId::Thing(n) = id
+            && let Ok(i) = self.things.binary_search_by_key(&n, |t| t.id)
+        {
+            self.things.remove(i);
+            if let Some(ids) = &mut self.thing_ids {
+                ids.remove(&n);
+            }
         }
         self.unlink(id);
         if let Some(u) = self.uuids.remove(&id) {
-            self.scoreboard.reset(&uuid_text(u), None);
-            self.teams_changed |= self.scoreboard.leave(&uuid_text(u));
+            self.uuid_index.remove(&(u, id));
+            // 共用这个 UUID 的实体还在时，分数和队伍也还属于它。
+            if self.indexed_uuid(u).is_none() {
+                let name = uuid_text(u);
+                self.scoreboard.reset(&name, None);
+                self.teams_changed |= self.scoreboard.leave(&name);
+            }
         }
         self.tags.remove(&id);
         self.extra.remove(&id);
@@ -498,12 +542,29 @@ impl Commands {
             return u;
         }
         let lv = host.level_mut();
-        let mut u = [lv.random(), lv.random(), lv.random(), lv.random()];
-        u[1] = u[1] & 0xFFFF_0FFF | 0x4000;
-        u[2] = u[2] & 0x3FFF_FFFF | 0x8000_0000;
-        let u = u.map(|v| v as i32);
-        self.uuids.insert(id, u);
+        let u = loop {
+            let mut u = [lv.random(), lv.random(), lv.random(), lv.random()];
+            u[1] = u[1] & 0xFFFF_0FFF | 0x4000;
+            u[2] = u[2] & 0x3FFF_FFFF | 0x8000_0000;
+            let u = u.map(|v| v as i32);
+            if self.by_uuid(u).is_none() {
+                break u;
+            }
+        };
+        self.set_uuid(id, u);
         u
+    }
+
+    pub(super) fn set_uuid(&mut self, id: EntityId, u: [i32; 4]) {
+        if let Some(old) = self.uuids.insert(id, u) {
+            self.uuid_index.remove(&(old, id));
+        }
+        self.uuid_index.insert((u, id));
+    }
+
+    fn indexed_uuid(&self, u: [i32; 4]) -> Option<EntityId> {
+        let &(found, id) = self.uuid_index.range((u, EntityId::DOER)..).next()?;
+        (found == u).then_some(id)
     }
 
     /// 这个 UUID 是谁的。
@@ -511,7 +572,7 @@ impl Commands {
         if let Some(p) = self.known().find(|p| p.1.uuid == u) {
             return Some(p.0);
         }
-        self.uuids.iter().find(|x| *x.1 == u).map(|x| *x.0)
+        self.indexed_uuid(u)
     }
 
     /// 记分板里的名字（`getScoreboardName`）：玩家是名字，别的是 UUID。
@@ -596,6 +657,21 @@ mod tests {
         assert_eq!(u, [-1608632253, -450807400, -1786055591, -2146546415]);
         assert_eq!(uuid_text(u), "a01e3843-e521-3998-958a-f459800e4d11");
         assert_eq!(parse_uuid(&uuid_text(u)), Some(u));
+    }
+
+    #[test]
+    fn old_markers_belong_to_overworld() {
+        let mut engine = Commands::default();
+        let id = engine.add_thing(ThingKind::Marker, DVec3::ZERO);
+        let saved = engine.save(&[], &[], 0);
+        assert!(saved["things"][0].get("dimension").is_none());
+        engine.restore(&saved, &[], &[], 0);
+        assert_eq!(engine.things()[0].id, id);
+        let cave = world::Identifier::parse("rmc_test:cave").unwrap();
+        engine.turn_things(world::dimension::overworld(), cave);
+        assert!(engine.things().is_empty());
+        engine.turn_things(cave, world::dimension::overworld());
+        assert_eq!(engine.things()[0].id, id);
     }
 
     #[test]
