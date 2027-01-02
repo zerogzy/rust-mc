@@ -28,6 +28,23 @@ fn glint_book_default_can_be_removed_and_compass_tracks_lodestone() {
 }
 
 #[test]
+fn glint_decal_uses_baked_face_not_shading() {
+    for (dir, expected) in [(4, [0.75, -0.25]), (5, [-0.75, -0.25]), (0, [0.5, -0.25])] {
+        // bake::extrude 把明暗方向写成 7，低三位才是面的朝向。
+        let q = Quad { pos: [[0.75, 0.25, 0.5]; 4], uv: [[0.0; 2]; 4], layer: 0,
+            flags: qflag::FLAT | 7 << qflag::SHADE | dir, tint: 0xFF_FFFF, pad: 0 };
+        let mut out = Verts::default();
+        emit_quads(&mut out, std::iter::once(&q), &Mat4::IDENTITY, &Mat4::IDENTITY, [1.0; 2], false, None, 3);
+        assert_eq!(out.solid.len(), 6);
+        for v in out.solid {
+            let code = v.info[2];
+            let got = [code >> 10 & 2047, code >> 21].map(|n| (n as f32 - 1024.0) / 256.0);
+            assert_eq!(got, expected);
+        }
+    }
+}
+
+#[test]
 fn glint_follows_stack_in_hand_ground_and_gui() {
     crate::testkit::in_child(concat!(module_path!(), "::glint_follows_stack_in_hand_ground_and_gui"), || {
         crate::testkit::install_item_visuals();
@@ -388,7 +405,7 @@ fn emit_quads<'a>(out: &mut Verts, list: impl Iterator<Item = &'a Quad>, m: &Mat
             let mut kind = 1 | (foil << 8);
             if foil == 3 {
                 // 高 22 位各存一个带偏移的定点数，顶点着色器解出以后再插值。
-                let [u, v] = decal_uv(q.pos[i], (q.flags >> qflag::SHADE & 7) as usize, hand)
+                let [u, v] = decal_uv(q.pos[i], q.dir(), hand)
                     .map(|x| (1024.0 + x * 4096.0).round().clamp(0.0, 2047.0) as u32);
                 kind |= (u << 10) | (v << 21);
             }
