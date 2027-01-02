@@ -92,3 +92,7 @@
 测试先行：本机换料存档复现；CI 53221551013 新测试要求错误类型实现 Debug，修正测试取值写法。CI 53224586227 六条分别复现，53229330039 相同断言全部通过。既有内置数据损坏时的 panic、无序配方穷举匹配开销留待另行处理。
 
 来源核对：Horizon 833aa39ae crates/horizon-world/src/tag_layers.rs 的 push 处理分层替换，已移植到 rules/jar.rs，条目继续用 world::tag，按 26.3 TagLoader.load 不引入新版 remove。horizon-world/src、horizon-server/src 和 horizon-pack-formats/src 未找到对应的炉子计时保存、配方同步回退和展开限制，沿用本项目存档与同步实现，换料条件核对 26.3 AbstractFurnaceBlockEntity.setItem。
+
+## 第三轮核对（bb6950b72..790736e4d）
+
+前四项通过。第五项的重复引用测试通过，复审认为仍应限制构建物品标签时大量不同别名的累计成员数。此问题在共用 world::tag::build 内，早于配方解析，和单条配方反复引用同一标签是两条路径。按第三轮起对极端输入需新增逻辑的建议留待后续的规则，本轮不采纳扩大范围，记入 debt.md。六个复现场景均已先失败再通过。没有新增存档格式问题、测试弱化、逐刻分配、图形资源或确定性问题。本轮无采纳的实现改动。
