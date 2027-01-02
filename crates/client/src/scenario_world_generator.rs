@@ -253,9 +253,10 @@ fn place() -> Value {
     json!({ "lat": 46.5, "lon": 8.0, "scale": 5.0 })
 }
 
-/// 改动前的 `world.json`：超平坦，种子 7。先确认里面没有新字段、地形名是改动前的写法。
-fn old_json() -> Value {
-    let v = serde_json::to_value(testkit::world(&Inventory::default(), LevelData::default())).expect("写成 JSON");
+/// 写下一个超平坦、种子 7、改过 `edits` 的世界，返回它的 `world.json`。先确认里面没有记生成器的字段、地形名是以前的写法。
+fn old_json(g: &Rig, edits: &HashMap<Col, Arc<world::stream::ColumnEdits>>) -> Value {
+    testkit::write(&g.root, WORLD, edits, testkit::world(&Inventory::default(), LevelData::default())).expect("写存档");
+    let v = g.saved();
     assert!(v.get("generator").is_none(), "前提：旧存档里没有 generator");
     assert!(v.get("earth").is_none(), "前提：超平坦的旧存档没有选地数据");
     assert_eq!(v["terrain"], "flat-1", "前提：超平坦的旧存档的地形名");
@@ -355,8 +356,7 @@ fn old_saves_open_as_before() {
         for (p, name) in edited {
             testkit::put(&mut edits, p, block(name));
         }
-        testkit::write(&g.root, WORLD, &edits, testkit::world(&Inventory::default(), LevelData::default())).expect("写旧存档的区域文件");
-        let mut v = old_json();
+        let mut v = old_json(&g, &edits);
         v["terrain"] = terrain.into();
         if let Some(e) = &earth {
             v["earth"] = e.clone();
@@ -423,8 +423,9 @@ fn flat_saves_keep_their_layers() {
 #[test]
 fn missing_generator_refuses_to_open() {
     let g = Rig::new("generator-gone");
+    let old = old_json(&g, &HashMap::new());
     let with = |generator: &str| {
-        let mut v = old_json();
+        let mut v = old.clone();
         v["terrain"] = "noise-1".into();
         v["generator"] = json!({ "preset": "gone_mod:world", "type": "gone_mod:low", "min_y": -16, "height": 64, "generator": { "type": generator } });
         v
@@ -519,7 +520,7 @@ fn region_cells(b: &[u8]) -> Vec<(Col, Vec<(u32, String)>)> {
     let int = |s: &[u8]| u32::from_le_bytes(s.try_into().expect("4 个字节"));
     let short = |s: &[u8]| u16::from_le_bytes(s.try_into().expect("2 个字节")) as usize;
     assert_eq!(take(4), b"MCSV", "文件头");
-    assert_eq!(int(take(4)), 3, "存档版本应不变");
+    assert_eq!(int(take(4)), 4, "存档版本");
     let names: Vec<String> = (0..int(take(4)))
         .map(|_| {
             let n = short(take(2));
@@ -552,7 +553,7 @@ fn flat_save_format_unchanged() {
     }
     g.close();
 
-    let file = g.root.join(WORLD).join("regions").join("r.-1.0.bin");
+    let file = testkit::overworld_dir(&g.root, WORLD).join("region").join("r.-1.0.bin");
     let mut cols = region_cells(&fs::read(&file).expect("应写出区域文件 r.-1.0.bin"));
     assert_eq!(cols.len(), 1, "只改了一列");
     let (c, mut cells) = cols.remove(0);

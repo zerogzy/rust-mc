@@ -366,16 +366,8 @@ fn read_world(root: &Path) -> (Player, Mobs) {
     let mut p = Player::new(DVec3::ZERO, GameMode::Survival);
     d.player.as_ref().expect("应有房主").restore_vitals(&mut p);
     let mut mobs = Mobs::new(1);
-    d.restore_mobs(&mut mobs);
+    d.overworld.restore_mobs(&mut mobs);
     (p, mobs)
-}
-
-/// 改 `root/w/world.json`。
-fn edit_json(root: &Path, f: impl FnOnce(&mut serde_json::Value)) {
-    let path = root.join("w").join("world.json");
-    let mut v = serde_json::from_slice(&std::fs::read(&path).expect("读 world.json")).expect("world.json 是 JSON");
-    f(&mut v);
-    std::fs::write(&path, serde_json::to_vec(&v).unwrap()).expect("写 world.json");
 }
 
 // mod-effects / 效果的存档 / 存了再读一样
@@ -407,12 +399,14 @@ fn 存了再读一样() {
 #[test]
 fn 旧存档照常能读() {
     let t = Temp::new("effect-old-save");
-    // 版本 3 时真存下来的样本，再填上规格里的速度和一头照那时的字段写的牛
-    save::testkit::copy_sample("save-v3-chest", &t.0, "w");
-    edit_json(&t.0, |v| {
-        let vitals = v["player"]["vitals"].as_object_mut().expect("样本里有玩家的 vitals");
-        assert!(!vitals.contains_key("effect_flags"), "前提：旧记录没有新字段");
+    // 身上什么都没有的玩家存下来，再填上规格里的速度和一头照以前的字段写的牛
+    write_world(&t.0, &Player::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival), &Mobs::new(1));
+    save::testkit::edit_host(&t.0, "w", |v| {
+        let vitals = v["vitals"].as_object_mut().expect("玩家的文件里有 vitals");
+        assert!(!vitals.contains_key("effect_flags") && !vitals.contains_key("effect_ambient"), "前提：记录里没有新字段");
         vitals.insert("effects".into(), serde_json::json!([["speed", 100, 1]]));
+    });
+    save::testkit::edit_level(&t.0, "w", |v| {
         v["mobs"] = serde_json::json!([{ "kind": "cow", "pos": [3.5, 64.0, 0.5], "yaw": 0.0, "health": 10.0, "age": 0, "love": 0, "variant": 0, "color": 0, "flags": 0 }]);
     });
     let (p, mobs) = read_world(&t.0);
@@ -439,7 +433,7 @@ fn 没注册的效果跳过() {
         vitals["effects"].as_array_mut().expect("玩家的效果").insert(0, serde_json::json!(["gone_mod:thing", 300, 0]));
         vitals["effect_flags"] = serde_json::json!([["gone_mod:thing", true, false]]);
     });
-    edit_json(&t.0, |v| {
+    save::testkit::edit_level(&t.0, "w", |v| {
         v["mobs"][0]["effects"].as_array_mut().expect("牛的效果").insert(0, serde_json::json!(["gone_mod:thing", 300, 0, true, true]));
     });
     let (q, back) = read_world(&t.0);

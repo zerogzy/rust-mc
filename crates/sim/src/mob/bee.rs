@@ -56,7 +56,7 @@ pub struct Guest {
 impl Guest {
     /// 过了一刻。到 int 的上限就停住，存成物品、算年龄时都转成 int。
     fn wait(&mut self) {
-        self.ticks = (self.ticks + 1).min(i32::MAX as u32);
+        self.ticks = self.ticks.saturating_add(1).min(i32::MAX as u32);
     }
 }
 
@@ -230,7 +230,8 @@ impl Mobs {
         let inside = players[0].night() || players[0].rain;
         let mut todo = Vec::new();
         for (&p, h) in &mut self.hives {
-            if flat2(players, p.as_dvec3()) > radius * radius || !w.column_loaded(p.x, p.z) {
+            // 方块实体：强制加载的区块里没有人也走
+            if !w.height().contains(p.y) || flat2(players, p.as_dvec3()) > radius * radius && !super::kept(&self.forceloads, p.as_dvec3()) || !w.column_loaded(p.x, p.z) {
                 continue;
             }
             let mut ready = false;
@@ -625,6 +626,9 @@ mod tests {
         let mut g = Guest { ticks: i32::MAX as u32 - 1, ..Guest::default() };
         g.wait();
         assert_eq!(g.ticks, i32::MAX as u32);
+        g.wait();
+        assert_eq!(g.ticks, i32::MAX as u32);
+        g.ticks = u32::MAX;
         g.wait();
         assert_eq!(g.ticks, i32::MAX as u32);
     }

@@ -276,9 +276,10 @@ impl Drops {
         }
         // 合并（ItemEntity.mergeWithNeighbours：周围 0.5 格，同种、合起来不超过 64）
         let n = self.list.len();
+        let loaded = |it: &ItemEntity| w.column_loaded(it.pos.x.floor() as i32, it.pos.z.floor() as i32);
         for i in 0..n {
             let period = if self.list[i].crossed { 2 } else { 40 };
-            if self.list[i].picked.is_some() || self.list[i].stack.count >= self.list[i].stack.max() || (self.list[i].tick_count % period) != 0 {
+            if self.list[i].picked.is_some() || self.list[i].stack.count >= self.list[i].stack.max() || (self.list[i].tick_count % period) != 0 || !loaded(&self.list[i]) {
                 continue;
             }
             for j in 0..n {
@@ -286,7 +287,7 @@ impl Drops {
                     continue;
                 }
                 let (a, b) = (self.list[i].bbox().inflate(DVec3::new(0.5, 0.0, 0.5)), self.list[j].bbox());
-                if !a.intersects(&b) || !self.list[i].stack.same(&self.list[j].stack) {
+                if !a.intersects(&b) || !self.list[i].stack.same(&self.list[j].stack) || !loaded(&self.list[j]) {
                     continue;
                 }
                 let total = self.list[i].stack.count as u32 + self.list[j].stack.count as u32;

@@ -339,6 +339,9 @@ impl Edits<'_> {
         list.sort_by_key(|(p, born)| (*born, p.y, p.x, p.z));
         let border = self.lv.border.bounds();
         for (p, born) in list {
+            if !self.height.contains(p.y) {
+                continue;
+            }
             // 前面那些落定时可能让它提前停下，或者换成了新的一块；推到世界边界外面的停在半路，和别的方块实体一样不走刻（`LevelChunk.isTicking`）
             let Some(mut m) = self.lv.moving.get(&p).copied().filter(|m| m.born == born && self.loaded_at(p) && border.has_block(p)) else { continue };
             (m.ticked, m.old) = (self.lv.time, m.progress);

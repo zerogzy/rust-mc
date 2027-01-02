@@ -116,7 +116,7 @@ fn 锁没锁随存档() {
     let open = || {
         let l = save::open(&root.0, "w").expect("打得开");
         let mut back = Level::new(1);
-        l.world.as_ref().expect("应有 world.json").level.restore(&mut back, &l.edits);
+        l.world.as_ref().expect("应有 world.json").overworld.level.restore(&mut back, &l.edits);
         std::mem::take(&mut back.maps)
     };
     let locked = |maps: &[Map]| maps.iter().map(|m| (m.scale, m.locked)).collect::<Vec<_>>();
@@ -125,7 +125,7 @@ fn 锁没锁随存档() {
     // 改成旧存档的样子：地图没有 `locked` 这一项。备份也删掉，免得读到它
     let p = root.0.join("w").join("world.json");
     let mut v: serde_json::Value = serde_json::from_slice(&std::fs::read(&p).expect("应有 world.json")).expect("应是 JSON");
-    let maps = v["level"]["maps"].as_array_mut().expect("应存着地图");
+    let maps = v["shared"]["maps"].as_array_mut().expect("应存着地图");
     let gone: Vec<_> = maps.iter_mut().map(|m| m.as_object_mut().expect("地图是一个对象").remove("locked")).collect();
     assert_eq!(gone[0], Some(true.into()), "前提：新存档里锁住的那张有 locked");
     std::fs::write(&p, v.to_string()).expect("写得成");
@@ -295,7 +295,7 @@ fn 不限距离和物品上的标记随存档() {
     let open = || {
         let l = save::open(&root.0, "w").expect("打得开");
         let mut back = Level::new(1);
-        l.world.as_ref().expect("应有 world.json").level.restore(&mut back, &l.edits);
+        l.world.as_ref().expect("应有 world.json").overworld.level.restore(&mut back, &l.edits);
         back
     };
     let unlimited = |lv: &Level| lv.maps.iter().map(|m| m.unlimited).collect::<Vec<_>>();
@@ -309,7 +309,7 @@ fn 不限距离和物品上的标记随存档() {
     // 改成旧存档的样子：地图没有这一项。它是哪一项：两张图只差这个，假的不写。备份也删掉，免得读到它
     let p = root.0.join("w").join("world.json");
     let mut v: serde_json::Value = serde_json::from_slice(&std::fs::read(&p).expect("应有 world.json")).expect("应是 JSON");
-    let maps = v["level"]["maps"].as_array_mut().expect("应存着地图");
+    let maps = v["shared"]["maps"].as_array_mut().expect("应存着地图");
     let without = maps[1].as_object().expect("地图是一个对象").clone();
     let first = maps[0].as_object_mut().expect("地图是一个对象");
     let before = first.len();

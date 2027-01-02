@@ -632,7 +632,8 @@ fn 世界坏了() {
     let mut v = read_json(&path);
     v["version"] = json!(999);
     // 以后的版本改了结构，照现在的样子读不了
-    v["level"] = json!("以后的写法");
+    assert!(v["shared"].is_object(), "前提：现在是一个对象");
+    v["shared"] = json!("以后的写法");
     std::fs::write(&path, serde_json::to_vec_pretty(&v).unwrap()).unwrap();
     let before = files(&world);
 

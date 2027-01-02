@@ -397,13 +397,15 @@ fn without_skipping_the_same_village() {
     assert_eq!(target(&process(&mut g, SMALL_SAME)), first.pos(), "记过也不看");
 }
 
-fn world_json(dir: &Path) -> serde_json::Value {
-    serde_json::from_slice(&std::fs::read(dir.join("world.json")).expect("应有 world.json")).expect("应是 JSON")
+fn level_json(dir: &Path) -> serde_json::Value {
+    serde_json::from_slice(&std::fs::read(dir.join("level.json")).expect("应有 level.json")).expect("应是 JSON")
 }
 
-/// 存盘再打开，换成新的一局。打开之前先用 `edit` 改世界的目录。
+/// 存盘再打开，换成新的一局。打开之前先用 `edit` 改主世界的维度目录。
 fn reopen(lv: &Level, edit: impl FnOnce(&Path)) -> CommandGame {
-    let (mut back, _) = save_edit_open(LevelData::capture(lv, None), &HashMap::new(), edit);
+    let (mut back, _) = save_edit_open(LevelData::capture(lv, None), &HashMap::new(), |dir| {
+        edit(&server::world::save::dimension_dir(dir, lv.dimension));
+    });
     let mut g = game();
     back.set_hooks(g.host.game.hooks.clone());
     g.host.game.lv = back;
@@ -423,17 +425,17 @@ fn claimed_villages_survive_saving() {
     // 旧存档：没有这一项。它是哪一项：同一个世界记没记过，存出来不一样的那一项
     let claimed = std::mem::take(&mut g.host.game.lv.claimed_structures);
     let mut without = serde_json::Value::Null;
-    let _ = reopen(&g.host.game.lv, |dir| without = world_json(dir));
+    let _ = reopen(&g.host.game.lv, |dir| without = level_json(dir));
     g.host.game.lv.claimed_structures = claimed;
     let mut old = reopen(&g.host.game.lv, |dir| {
-        let mut v = world_json(dir);
+        let mut v = level_json(dir);
         let level = v["level"].as_object_mut().expect("level 是一个对象");
         let keys: Vec<String> = level.iter().filter(|(k, v)| without["level"].get(k.as_str()) != Some(*v)).map(|(k, _)| k.clone()).collect();
         assert_eq!(keys.len(), 1, "前提：存出来只有一项不同：{keys:?}");
         level.remove(&keys[0]);
-        std::fs::write(dir.join("world.json"), v.to_string()).expect("写得成");
+        std::fs::write(dir.join("level.json"), v.to_string()).expect("写得成");
         // 备份也删掉，免得读到它
-        let _ = std::fs::remove_file(dir.join("world.json.bak"));
+        let _ = std::fs::remove_file(dir.join("level.json.bak"));
     });
     assert_eq!(old.host.game.lv.maps.len(), 1, "前提：读到的是改过的存档，图还在");
     assert_eq!(target(&process(&mut old, SMALL)), first.pos(), "旧存档当一座都没记过");

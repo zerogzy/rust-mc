@@ -27,6 +27,20 @@ pub const RETRY: Duration = Duration::from_millis(150);
 /// 能按列给数据的东西：光照从它读方块。None = 这一列还没有。
 pub trait Columns {
     fn column(&self, cx: i32, cz: i32) -> Option<Arc<Column>>;
+
+    /// 划区里强制加载、可能远离玩家的列，也要算光。
+    fn reserved_tickets(&self) -> Vec<(i32, i32)> {
+        Vec::new()
+    }
+
+    fn reserved_center(&self, _key: (i32, i32)) -> bool {
+        false
+    }
+
+    /// 只给算光的邻列用，不把占位列算作已加载。
+    fn light_neighbor(&self, cx: i32, cz: i32) -> Option<Arc<Column>> {
+        self.column(cx, cz)
+    }
 }
 
 /// 数据那一半发生的事（原版 `LEVEL_CHUNK_WITH_LIGHT`、`SECTION_BLOCKS_UPDATE`、`FORGET_LEVEL_CHUNK` 的分工）。
@@ -95,7 +109,39 @@ struct Focus {
     heading: (f32, f32),
 }
 
+#[derive(Default)]
+struct Reserved(Vec<((i32, i32), (i32, i32))>);
+
+impl Reserved {
+    fn add(&mut self, (x, z): (i32, i32), (u, v): (i32, i32)) {
+        self.0.push(((x.min(u), z.min(v)), (x.max(u), z.max(v))));
+    }
+
+    fn contains(&self, (x, z): (i32, i32)) -> bool {
+        self.0.iter().any(|&((a, b), (c, d))| a <= x && x <= c && b <= z && z <= d)
+    }
+}
+
+#[test]
+fn reserved_edges_and_negative_coordinates() {
+    let mut r = Reserved::default();
+    r.add((-2, 4), (-5, -6));
+    r.add((7, -8), (7, -8));
+    for p in [(-5, -6), (-2, -6), (-5, 4), (-2, 4), (-3, 0), (7, -8)] {
+        assert!(r.contains(p), "{p:?}");
+    }
+    for p in [(-6, 0), (-1, 0), (-3, -7), (-3, 5), (0, 0), (7, -7)] {
+        assert!(!r.contains(p), "{p:?}");
+    }
+}
+
 pub struct ChunkStore {
+    /// 原地形被数据包临时覆盖时，和临时地形相同的改动也要写盘。
+    pub keep_base_edits: bool,
+    reserved: Reserved,
+    dimension: Identifier,
+    /// 只有正在用的仓库持有其余世界，换世界时这份名单留在外面。
+    others: Vec<(ChunkStore, crate::lights::Lights)>,
     terrain: Arc<Terrain>,
     height: LevelHeight,
     view: i32,
@@ -232,16 +278,88 @@ fn generate(t: &Terrain, key: (i32, i32), open: u128, first: bool) -> Done {
 }
 
 impl Columns for ChunkStore {
+    fn reserved_tickets(&self) -> Vec<(i32, i32)> {
+        if self.reserved.0.is_empty() {
+            return Vec::new();
+        }
+        let mut keys: Vec<_> = self.forced.iter().copied().filter(|&k| self.reserved.contains(k)).collect();
+        keys.sort_unstable();
+        keys
+    }
+
+    fn reserved_center(&self, key: (i32, i32)) -> bool {
+        self.reserved.contains(key)
+    }
+
     fn column(&self, cx: i32, cz: i32) -> Option<Arc<Column>> {
         ChunkStore::column(self, cx, cz)
+    }
+
+    fn light_neighbor(&self, cx: i32, cz: i32) -> Option<Arc<Column>> {
+        self.column(cx, cz).or_else(|| {
+            (self.reserved.contains((cx, cz)) || self.dimension != crate::dimension::overworld())
+                .then(|| self.reserved_column((cx, cz)).1)
+        })
     }
 }
 
 impl ChunkStore {
+    /// 开世界时划出一片不生成地形的区块，两端都算。只有强制加载才拿到这一列。
+    pub fn reserve(&mut self, from: (i32, i32), to: (i32, i32)) {
+        self.reserved.add(from, to);
+        self.generated.forget_area(from, to);
+        // 已派出去的生成任务收回来时也要丢掉。
+        let old = self.cols.keys().copied().filter(|&k| self.reserved.contains(k)).collect();
+        self.unload(old);
+    }
+
+    /// 空列做底，只放读档或玩家写过的格子。预览也不能问地形生成器。
+    fn reserved_column(&self, key: (i32, i32)) -> (Arc<Column>, Arc<Column>) {
+        let base = Arc::new(Column::with_height(self.height));
+        let mut col = base.clone();
+        if let Some(edits) = self.edits.get(&key) {
+            for (&k, &id) in edits.iter() {
+                let (x, y, z) = uncell(k);
+                Arc::make_mut(&mut col).set(x, y, z, id);
+            }
+        }
+        (base, col)
+    }
+
+    pub fn dimension(&self) -> Identifier {
+        self.dimension
+    }
+
+    /// 增加一个没有玩家的世界。生成线程池共用，收结果的队列、光照和列各自一份。
+    pub fn add_dimension(&mut self, id: Identifier, terrain: Arc<Terrain>) -> &mut ChunkStore {
+        let mut store = Self::new(terrain, self.view, self.pools.clone());
+        store.dimension = id;
+        let lights = crate::lights::Lights::for_tickets(store.height, self.pools.clone()).with_skylight(store.terrain.stem().dimension.has_skylight);
+        self.others.push((store, lights));
+        &mut self.others.last_mut().unwrap().0
+    }
+
+    pub fn turn_to(&mut self, to: Identifier, lights: &mut crate::lights::Lights) -> bool {
+        if self.dimension == to {
+            return true;
+        }
+        let Some(k) = self.others.iter().position(|(s, _)| s.dimension == to) else { return false };
+        let mut others = std::mem::take(&mut self.others);
+        let (store, light) = &mut others[k];
+        std::mem::swap(self, store);
+        std::mem::swap(lights, light);
+        self.others = others;
+        true
+    }
+
     pub fn new(terrain: Arc<Terrain>, view: i32, pools: Arc<jobs::Pools>) -> Self {
         let (tx, rx) = channel();
         Self {
             height: terrain.height(),
+            dimension: crate::dimension::overworld(),
+            reserved: Reserved::default(),
+            keep_base_edits: false,
+            others: Vec::new(),
             terrain,
             view,
             centers: Vec::new(),
@@ -356,6 +474,19 @@ impl ChunkStore {
         &self.edits
     }
 
+    /// 原生容器只有内容变了，状态没变。把状态补进区域，读档时才能把内容装回正确的方块。
+    pub fn retain_container(&mut self, [x, y, z]: [i32; 3], original: Option<BlockId>) {
+        let col = (x >> 4, z >> 4);
+        let k = cell(x, y, z);
+        if !self.height.contains(y) || self.edits.get(&col).is_some_and(|e| e.contains_key(&k)) {
+            return;
+        }
+        if let Some(id) = self.block(x, y, z).or(original).filter(|&id| id != AIR) {
+            Arc::make_mut(self.edits.entry(col).or_default()).insert(k, id);
+            self.dirty_regions.insert((col.0 >> 5, col.1 >> 5));
+        }
+    }
+
     /// 读档：放进改动（必须在第一次 update 之前）。
     pub fn load_edits(&mut self, edits: HashMap<(i32, i32), Arc<ColumnEdits>>) {
         self.tops = edits.keys().copied().collect();
@@ -452,11 +583,29 @@ impl ChunkStore {
             self.tell_crowd();
         }
 
-        // 收结果（不阻塞）。
-        while let Ok(done) = self.rx.get_mut().expect("只有一条线程收").try_recv() {
+        let mut forced: Vec<_> = self.forced.iter().copied().collect();
+        forced.sort_unstable();
+        let secondary = self.dimension != crate::dimension::overworld() && !self.receives;
+        // 无玩家的维度只生成有票的列。并行生成，按坐标收齐再开始这一刻。
+        let mut batches = forced[..if secondary { forced.len() } else { 0 }].chunks(self.gen_limit.max(1));
+        let mut ready = Vec::new().into_iter();
+        loop {
+            let done = if let Some(done) = ready.next() {
+                done
+            } else if let Some(batch) = batches.next() {
+                ready = self.prepare_forced(batch).into_iter();
+                continue;
+            } else if let Ok(done) = self.rx.get_mut().expect("只有一条线程收").try_recv() {
+                done
+            } else {
+                break;
+            };
             match done {
                 Done::Gen(x, z, col, baked, boxes) => {
                     self.gen_inflight -= 1;
+                    if self.reserved.contains((x, z)) {
+                        continue;
+                    }
                     // 第一次生成的列：结构造成的差别并进改动（openspec 变更 terrain-structures，design.md D1）
                     if col.is_some()
                         && self.cols.contains_key(&(x, z))
@@ -514,7 +663,10 @@ impl ChunkStore {
         // 按距离补生成：范围 view+2（给边缘列当邻居）。几个中心轮着各补一列。
         let now = Instant::now();
         for f in &mut self.centers {
-            let has = |&(dx, dz): &(i32, i32)| self.cols.get(&(f.col.0 + dx, f.col.1 + dz)).is_some_and(|s| s.data.is_some());
+            let has = |&(dx, dz): &(i32, i32)| {
+                let key = (f.col.0 + dx, f.col.1 + dz);
+                self.reserved.contains(key) || self.cols.get(&key).is_some_and(|s| s.data.is_some())
+            };
             f.done += f.order[f.done..].iter().take_while(|o| has(o)).count();
         }
         let first = self.centers.iter().map(|f| f.done).min().unwrap_or(0);
@@ -530,17 +682,23 @@ impl ChunkStore {
                 }
                 if let Some(&(dx, dz)) = f.order.get(i) {
                     let key = (f.col.0 + dx, f.col.1 + dz);
-                    self.generate(key, now);
+                    if !self.reserved.contains(key) {
+                        self.generate(key, now);
+                    }
                 }
             }
         }
         // 强制加载的列
-        let forced: Vec<(i32, i32)> = self.forced.iter().copied().collect();
         for key in forced {
-            if self.gen_inflight >= self.gen_limit {
-                break;
+            if self.reserved.contains(key) {
+                if !self.cols.contains_key(&key) {
+                    let (base, col) = self.reserved_column(key);
+                    self.cols.insert(key, Col { base: Some(base), data: Some(col.clone()), ..Col::default() });
+                    self.out.push(Change::Load(key, col));
+                }
+            } else if !secondary && self.gen_inflight < self.gen_limit {
+                self.generate(key, now);
             }
-            self.generate(key, now);
         }
     }
 
@@ -558,6 +716,33 @@ impl ChunkStore {
             self.crowd = crowd;
             self.terrain.crowd(crowd.0, crowd.1);
         }
+    }
+
+    fn prepare_forced(&mut self, forced: &[(i32, i32)]) -> Vec<Done> {
+        let now = Instant::now();
+        let mut jobs = Vec::new();
+        for &key in forced {
+            if self.reserved.contains(key) {
+                continue;
+            }
+            let state = self.cols.entry(key).or_default();
+            if state.data.is_some() || state.gen_pending || state.retry.is_some_and(|t| now < t) {
+                continue;
+            }
+            state.gen_pending = true;
+            jobs.push((key, self.open.get(&key).copied().unwrap_or(0), self.generated.index_of(key).is_none(), None));
+        }
+        if jobs.is_empty() {
+            return Vec::new();
+        }
+        self.gen_inflight += jobs.len();
+        let terrain = &self.terrain;
+        self.pools.background.scope(|scope| {
+            for (key, open, first, result) in &mut jobs {
+                scope.spawn(move |_| *result = Some(generate(terrain, *key, *open, *first)));
+            }
+        });
+        jobs.into_iter().filter_map(|job| job.3).collect()
     }
 
     /// 这一列还没有数据、也没在生成，就派一个生成任务。
@@ -664,6 +849,7 @@ impl ChunkStore {
             return false;
         }
         let (mut blocks, mut relight) = (Vec::new(), Vec::new());
+        let mut deferred = false;
         let mut cols: Vec<(i32, i32)> = Vec::new();
         let h = self.height();
         for &([x, y, z], id) in list {
@@ -673,6 +859,18 @@ impl ChunkStore {
             let key = (x >> 4, z >> 4);
             let (lx, lz) = ((x & 15) as usize, (z & 15) as usize);
             let bared = self.open_at([x, y, z], &mut cols);
+            // 无玩家的维度也会收到世界事件。未加载列上的写入随区域存盘，生成时再覆盖地形。
+            if self.dimension != crate::dimension::overworld() && !self.cols.get(&key).is_some_and(|s| s.data.is_some()) {
+                let edits = Arc::make_mut(self.edits.entry(key).or_default());
+                if edits.insert(cell(x, y, z), id) != Some(id) {
+                    self.dirty_regions.insert((key.0 >> 5, key.1 >> 5));
+                    // 要把空的生成记录也写出去，否则重开时会把未生成的列当旧列。
+                    self.generated.dirty |= self.generated.tracking() && self.generated.index_of(key).is_none();
+                    relight.push([x, y, z]);
+                    deferred = true;
+                }
+                continue;
+            }
             let Some(col) = self.cols.get_mut(&key) else { continue };
             let Some(data) = col.data.as_mut() else { continue };
             let was = data.get(lx, y, lz);
@@ -691,7 +889,7 @@ impl ChunkStore {
             // 改回原样的格子不用记。
             let k = cell(x, y, z);
             let e = Arc::make_mut(self.edits.entry(key).or_default());
-            if col.base.as_ref().is_some_and(|b| b.get(lx, y, lz) == id) {
+            if !self.keep_base_edits && col.base.as_ref().is_some_and(|b| b.get(lx, y, lz) == id) {
                 e.remove(&k);
             } else {
                 e.insert(k, id);
@@ -709,10 +907,10 @@ impl ChunkStore {
                 cols.push(key);
             }
         }
-        if blocks.is_empty() && cols.is_empty() {
+        if blocks.is_empty() && cols.is_empty() && !deferred {
             return false;
         }
-        let hit = !blocks.is_empty();
+        let hit = !blocks.is_empty() || deferred;
         if hit {
             self.rev += 1;
         }
@@ -738,7 +936,7 @@ impl ChunkStore {
 
     /// 离谁都远了，也不是强制加载的。
     fn too_far(&self, k: (i32, i32)) -> bool {
-        !self.in_view(k, self.view + 4) && !self.forced.contains(&k)
+        (self.reserved.contains(k) || !self.in_view(k, self.view + 4)) && !self.forced.contains(&k)
     }
 
     /// 同 [`Self::unload_far`]，只看这几处周围：视距和强制加载的没变时，别处没有要卸的。把全部的列和全部的中心都比一遍，
@@ -765,12 +963,17 @@ impl ChunkStore {
         }
     }
 
-    /// 世界坐标取方块；没加载的地方返回 None。
+    /// 世界坐标取方块；次维度尚未加载时也能读回处理器先前写过的格子。
     #[inline]
     pub fn block(&self, x: i32, y: i32, z: i32) -> Option<BlockId> {
-        let s = self.cols.get(&(x >> 4, z >> 4))?;
-        let c = s.data.as_ref()?;
-        Some(c.get((x & 15) as usize, y, (z & 15) as usize))
+        let key = (x >> 4, z >> 4);
+        if let Some(c) = self.cols.get(&key).and_then(|s| s.data.as_ref()) {
+            return Some(c.get((x & 15) as usize, y, (z & 15) as usize));
+        }
+        if self.dimension == crate::dimension::overworld() || !self.height.contains(y) {
+            return None;
+        }
+        self.edits.get(&key)?.get(&cell(x, y, z)).copied()
     }
 
     /// 一列的方块（带玩家改动和挖开后露出来的矿）。None = 还没加载（不是空气）。给物理线程读地形用。
@@ -780,7 +983,8 @@ impl ChunkStore {
 
     /// 这一列是不是用现在这组地物生成的：拿到同一个种子的人自己生成，得到的一样。
     pub fn is_current(&self, c: (i32, i32)) -> bool {
-        self.generated.is_current(c)
+        // 划区只在服务器上登记，客户端照种子生成不出这列，得发整列。
+        !self.reserved.contains(c) && self.generated.is_current(c)
     }
 
     /// 有数据的全部列。
@@ -797,7 +1001,10 @@ impl ChunkStore {
         if self.receives {
             return None;
         }
-        let first =self.generated.index_of(key).is_none();
+        if self.reserved.contains(key) {
+            return Some(self.reserved_column(key).1);
+        }
+        let first = self.generated.index_of(key).is_none();
         let Done::Gen(_, _, col, baked, _) = generate(&self.terrain, key, self.open.get(&key).copied().unwrap_or(0), first) else { return None };
         let mut col = col?;
         let mut put = |k: u32, id: BlockId| {

@@ -312,6 +312,11 @@ impl Rig {
         serde_json::from_slice(&fs::read(self.world().join("world.json")).expect("应有 world.json")).expect("world.json 应是 JSON")
     }
 
+    /// 主世界的 `level.json`。
+    fn level_json(&self) -> Value {
+        save::testkit::level_json(&self.root, WORLD)
+    }
+
     /// 甲存过两次的世界，关着：正式文件里是 `now`，备份里是 `before`。
     fn saved_twice(&mut self, before: &Shot, now: &Shot) {
         self.create();
@@ -361,14 +366,16 @@ fn two_players_keep_their_own() {
     let mut names: Vec<_> = fs::read_dir(r.world().join("players/data")).expect("应有 players/data").flatten().map(|e| e.file_name().into_string().unwrap()).collect();
     names.sort();
     assert_eq!(names, [format!("{}.json", Uuid(JIA)), format!("{}.json", Uuid(YI))], "一人一个文件");
-    // world.json 里没有这些，只记房主是谁
-    let v = r.world_json();
+    // world.json、主世界的 level.json 里没有这些，只记房主是谁
+    let (v, level) = (r.world_json(), r.level_json());
     assert_eq!(v["singleplayer_uuid"], Uuid(JIA).to_string());
-    assert!(v["player"].is_null() && v["level"]["spawn"].is_null() && v["spawn_forced"].is_null(), "world.json 里不该有玩家和重生点");
-    let (world, own) = (v.to_string(), [JIA, YI].map(|id| String::from_utf8(read(&r.file(id))).unwrap()).concat());
+    assert!(v["player"].is_null() && v["spawn_forced"].is_null(), "world.json 里不该有玩家和重生点");
+    assert!(level["level"].is_object(), "前提：level.json 里有 level");
+    assert!(level["level"]["spawn"].is_null(), "level.json 里不该有重生点");
+    let (world, own) = (format!("{v}{level}"), [JIA, YI].map(|id| String::from_utf8(read(&r.file(id))).unwrap()).concat());
     for s in ["diamond", "emerald", "gold_ingot", "lapis_lazuli"] {
         assert!(own.contains(s), "前提：玩家文件里写着 {s}");
-        assert!(!world.contains(s), "world.json 里不该有 {s}");
+        assert!(!world.contains(s), "world.json 和 level.json 里不该有 {s}");
     }
 
     r.reopen(JIA);
@@ -663,7 +670,7 @@ fn 骑着时保存坐骑不多不少() {
     r.save();
     assert_eq!(r.game().mobs.list.iter().map(|m| m.id).collect::<Vec<_>>(), ids, "存完世界里照旧");
     r.close();
-    let mobs = r.world_json()["mobs"].as_array().unwrap().iter().map(|m| m["kind"].as_str().unwrap().to_owned()).collect::<Vec<_>>();
+    let mobs = r.level_json()["mobs"].as_array().unwrap().iter().map(|m| m["kind"].as_str().unwrap().to_owned()).collect::<Vec<_>>();
     assert_eq!(mobs, [sim::mob::Kind::Sheep, sim::mob::Kind::Pig].map(|k| k.spec().name), "世界里只写没人骑的");
 
     r.reopen(JIA);

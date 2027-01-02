@@ -395,7 +395,7 @@ fn drawing_a_bow_hides_the_other_hand() {
 #[test]
 fn saved_mobs_come_back_the_same() {
     installed(here!("saved_mobs_come_back_the_same"), || {
-        use server::world::save::{LevelData, PlayerData, WorldData};
+        use server::world::save::{DimensionData, LevelData};
         use vanilla_extra::creeper::CreeperData;
         let hooks = crate::hooks::shared();
         server::world::save::install_codecs(&hooks);
@@ -413,9 +413,8 @@ fn saved_mobs_come_back_the_same() {
                 m.set_item_slot(EquipmentSlot::MainHand, sim::item::Stack::named("minecraft:bow", 1));
             }
         }
-        let p = sim::player::Player::new(DVec3::ZERO, sim::player::GameMode::Survival);
-        let w = WorldData::capture("", 7, 0.0, PlayerData::capture(&p, &Default::default()), &game::Drops::new(), LevelData::default(), &mobs);
-        let w: WorldData = serde_json::from_str(&serde_json::to_string(&w).unwrap()).unwrap();
+        let w = DimensionData::capture(&game::Drops::new(), LevelData::default(), &mobs);
+        let w: DimensionData = serde_json::from_str(&serde_json::to_string(&w).unwrap()).unwrap();
         let mut back = Mobs::new(1);
         back.set_hooks(hooks);
         w.restore_mobs(&mut back);
@@ -435,7 +434,7 @@ fn saved_mobs_come_back_the_same() {
 #[test]
 fn saved_variants_come_back_the_same() {
     installed(here!("saved_variants_come_back_the_same"), || {
-        use server::world::save::{LevelData, PlayerData, WorldData};
+        use server::world::save::{DimensionData, LevelData};
         use vanilla_extra::skeleton::SkeletonData;
         let hooks = crate::hooks::shared();
         server::world::save::install_codecs(&hooks);
@@ -450,9 +449,8 @@ fn saved_variants_come_back_the_same() {
                 d.sheared = true;
             }
         }
-        let p = sim::player::Player::new(DVec3::ZERO, sim::player::GameMode::Survival);
-        let w = WorldData::capture("", 7, 0.0, PlayerData::capture(&p, &Default::default()), &game::Drops::new(), LevelData::default(), &mobs);
-        let w: WorldData = serde_json::from_str(&serde_json::to_string(&w).unwrap()).unwrap();
+        let w = DimensionData::capture(&game::Drops::new(), LevelData::default(), &mobs);
+        let w: DimensionData = serde_json::from_str(&serde_json::to_string(&w).unwrap()).unwrap();
         let mut back = Mobs::new(1);
         back.set_hooks(hooks);
         w.restore_mobs(&mut back);
@@ -616,7 +614,7 @@ fn jar_iron_golems_have_a_look() {
 #[test]
 fn saved_iron_golem_comes_back_the_same() {
     installed(here!("saved_iron_golem_comes_back_the_same"), || {
-        use server::world::save::{LevelData, PlayerData, WorldData};
+        use server::world::save::{DimensionData, LevelData};
         use vanilla_extra::iron_golem::IronGolem;
         let hooks = crate::hooks::shared();
         server::world::save::install_codecs(&hooks);
@@ -630,9 +628,9 @@ fn saved_iron_golem_comes_back_the_same() {
             let d = m.data_mut::<IronGolem>().expect("铁傀儡自己的字段");
             (d.player_created, d.anger.time) = (made, anger);
         }
-        let p = sim::player::Player::new(DVec3::ZERO, sim::player::GameMode::Survival);
-        let w = WorldData::capture("", 7, 0.0, PlayerData::capture(&p, &Default::default()), &game::Drops::new(), LevelData::default(), &mobs);
-        let w: WorldData = serde_json::from_str(&serde_json::to_string(&w).unwrap()).unwrap();
+        // 生物随维度的 level.json 写出，world.json 不包含生物。
+        let w = DimensionData::capture(&game::Drops::new(), LevelData::default(), &mobs);
+        let w: DimensionData = serde_json::from_str(&serde_json::to_string(&w).unwrap()).unwrap();
         let mut back = Mobs::new(1);
         back.set_hooks(hooks);
         w.restore_mobs(&mut back);
