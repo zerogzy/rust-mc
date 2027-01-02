@@ -4,6 +4,7 @@
 use crate::be::{self, PER_SLOT};
 use crate::block::{self, Call};
 use crate::context::{self, Frame, World};
+use crate::handle::Pending;
 use crate::item;
 use crate::native::{Class, Env, err, guard, guard_or, text};
 use crate::vm::{method, strings};
@@ -82,9 +83,15 @@ struct JavaMenu {
 
 impl JavaMenu {
     fn accepts(&self, index: usize, s: &Stack) -> u8 {
-        let n = be::numbers(&Some(s.clone())).map(JValue::Int);
-        let args = [JValue::Int(index as i32), n[0], n[1], n[2], n[3], n[4], n[5]];
-        block::call(Call::Accepts, None, &args).unwrap_or_else(|e| {
+        let mut pending = Pending::default();
+        let accepted = be::numbers(Some(s), &mut pending).and_then(|n| {
+            let [id, count, damage, tag, data] = n.map(JValue::Int);
+            let args = [JValue::Int(index as i32), id, count, damage, tag, data];
+            item::call(None, |env, c| {
+                item::dispatch(env, c, "menuAccepts", "(IIIIII)I", &args, pending)?.i()
+            })
+        });
+        accepted.unwrap_or_else(|e| {
             failed(&self.id, "mayPlace", &e);
             0
         }).clamp(0, 255) as u8
@@ -114,20 +121,28 @@ impl MenuLogic for JavaMenu {
     }
 
     fn quick_move(&self, index: usize, slots: &mut [Slot]) {
-        let before: Vec<i32> = slots.iter().flat_map(be::numbers).collect();
-        let moved = item::call(None, |env, c| {
-            let a = env.new_int_array(before.len() as i32)?;
-            env.set_int_array_region(&a, 0, &before)?;
-            let a = env.call_static_method(c, "menuQuickMove", "(I[I)[I", &[JValue::Int(index as i32), JValue::Object(&a)])?.l()?;
-            ints(env, a.into())
-        });
-        let done = moved.and_then(|v| {
-            let v = v.ok_or("没有返回格子")?;
-            if v.len() != before.len() {
-                return Err(format!("返回了 {} 个数，要 {}", v.len(), before.len()));
+        let done = (|| {
+            let mut pending = Pending::default();
+            let mut before = Vec::with_capacity(slots.len() * PER_SLOT);
+            for s in slots.iter() {
+                before.extend(be::numbers(s.as_ref(), &mut pending)?);
             }
-            v.chunks_exact(PER_SLOT).map(be::stack).collect::<Result<Vec<_>, _>>()
-        });
+            let v = item::call(None, |env, c| {
+                let a = env.new_int_array(before.len() as i32)?;
+                env.set_int_array_region(&a, 0, &before)?;
+                let args = [JValue::Int(index as i32), JValue::Object(&a)];
+                let a = item::dispatch(env, c, "menuQuickMove", "(I[I)[Ljava/lang/Object;", &args, pending)?.l()?;
+                let n = env.get_object_array_element(JObjectArray::from(a), 0)?;
+                let Some(v) = ints(env, n.into())? else { return Ok(None) };
+                // 返回的数组还引用着，句柄这时候都有效
+                Ok(Some(v.chunks_exact(PER_SLOT).map(be::stack).collect::<Result<Vec<_>, _>>()))
+            })?;
+            let v = v.ok_or("没有返回格子")??;
+            if v.len() != slots.len() {
+                return Err(format!("返回了 {} 格，要 {}", v.len(), slots.len()));
+            }
+            Ok(v)
+        })();
         match done {
             Ok(v) => slots.clone_from_slice(&v),
             // 这一下当没点

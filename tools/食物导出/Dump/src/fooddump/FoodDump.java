@@ -39,7 +39,7 @@ import net.neoforged.neoforge.event.server.ServerStartedEvent;
 
 /**
  * 从零重写项目用：服务端起来后把几个食物模组的方块、物品、创造栏写成 food_facts.json，然后关服。
- * 字段同家具那次的 HorizonFactsProvider（tools\家具导出），另外加了物品组件（食物、堆叠、耐久……）。
+ * 字段同家具那次的 HorizonFactsProvider（现用入口在 mods/refurbished_furniture/tools），另外加了物品组件（食物、堆叠、耐久……）。
  */
 @Mod("fooddump")
 public final class FoodDump {

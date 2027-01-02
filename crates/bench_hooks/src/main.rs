@@ -410,7 +410,11 @@ fn villagers() {
 }
 
 /// 世界走 `n` 刻，每刻走之前先 `before`，返回每刻平均和最慢一刻的纳秒数。
-fn world_ticks(lv: &mut Level, n: u32, mut before: impl FnMut(&mut Level, u32)) -> (f64, f64) {
+fn world_ticks(lv: &mut Level, n: u32, before: impl FnMut(&mut Level, u32)) -> (f64, f64) {
+    sample_ticks(lv, n, before, |_| {})
+}
+
+fn sample_ticks(lv: &mut Level, n: u32, mut before: impl FnMut(&mut Level, u32), mut record: impl FnMut(f64)) -> (f64, f64) {
     let (mut sum, mut worst) = (0.0, 0f64);
     for t in 0..n {
         before(lv, t);
@@ -418,6 +422,7 @@ fn world_ticks(lv: &mut Level, n: u32, mut before: impl FnMut(&mut Level, u32)) 
         lv.tick_world(&Stone::default(), &[], 0);
         let ns = start.elapsed().as_nanos() as f64;
         lv.events.clear();
+        record(ns);
         (sum, worst) = (sum + ns, worst.max(ns));
     }
     (sum / n as f64, worst)
@@ -425,7 +430,7 @@ fn world_ticks(lv: &mut Level, n: u32, mut before: impl FnMut(&mut Level, u32)) 
 
 /// 站在 `pos` 的一只牛。
 fn cow(k: u32, pos: DVec3) -> sim::level::Body {
-    sim::level::Body { id: 1 + k, bbox: Aabb::at_feet(pos, 0.9, 1.4), living: true, shift: false, on_ground: true, kind: Some(sim::mob::Kind::Cow), free: 0 }
+    sim::level::Body { id: 1 + k, bbox: Aabb::at_feet(pos, 0.9, 1.4), eye: 1.3, living: true, shift: false, on_ground: true, kind: Some(sim::mob::Kind::Cow), free: 0 }
 }
 
 /// 200 瓶一起往上扔，飞 40 刻（一瓶都不碰到东西）再重扔，一共量 400 刻。
@@ -459,7 +464,7 @@ fn arrows() {
     sim::alchemy::PotionContents { potion: sim::alchemy::Potion::parse("minecraft:poison"), ..Default::default() }.put(&mut tipped);
     println!("== arrows：200 支箭，每刻平均 / 最慢一刻（µs）==");
     for i in 0..ROUNDS {
-        for (name, item) in [("普通", plain), ("药箭", tipped)] {
+        for (name, item) in [("普通", &plain), ("药箭", &tipped)] {
             for (how, pitch) in [("在飞", -90.0), ("扎着", 90.0)] {
                 let rules = modtest::RulesDir::new();
                 let mut g = modtest::Game::new(&[&vanilla_extra::MOD], rules.path()).expect("vanilla_extra 启动成功");
@@ -468,7 +473,7 @@ fn arrows() {
                     g.mobs.shots.clear();
                     for _ in 0..200 {
                         let id = g.mobs.shoot_arrow_by_player(sim::mob::PLAYER, &g.player, item.id, 3.0, 1.0, false, sim::mob::Pickup::Allowed);
-                        g.mobs.set_pickup_item(id, item);
+                        g.mobs.set_pickup_item(id, item.clone());
                     }
                 };
                 shoot(&mut g);
@@ -484,7 +489,7 @@ fn arrows() {
                     g.lv.events.clear();
                     (sum, worst) = (sum + ns, worst.max(ns));
                 }
-                let stuck = g.mobs.shots.iter().filter(|s| s.arrow.is_some_and(|a| a.in_ground)).count();
+                let stuck = g.mobs.shots.iter().filter(|s| s.arrow.as_ref().is_some_and(|a| a.in_ground)).count();
                 assert_eq!((g.mobs.shots.len(), stuck), (200, if pitch < 0.0 { 0 } else { 200 }), "量的是要量的那种");
                 println!("{i} {name} {how}  {:>8.1} / {:>8.1}", sum / 400.0 / 1000.0, worst / 1000.0);
             }
@@ -517,6 +522,28 @@ fn clouds() {
                 lv.touched.clear();
             });
             println!("{i} {name}  {:>8.1} / {:>8.1}", mean / 1000.0, worst / 1000.0);
+        }
+    }
+}
+
+/// 64×64 的地上散着 2000 个球，中间站一个玩家；球的大小各不同，不会并成几个。
+/// 只量世界这一刻：玩家不捡，跟着飞的那些一直在他身边。
+fn orbs() {
+    println!("== orbs：2000 个经验球，世界每刻平均 / 最慢一刻 / 中位数（µs）==");
+    for i in 0..ROUNDS {
+        for (name, n) in [("没有球", 0), ("2000 个", 2000u32)] {
+            let mut lv = Level::new(7);
+            lv.bodies = vec![sim::level::Body { id: sim::mob::PLAYER, eye: 1.62, bbox: Aabb::at_feet(DVec3::new(32.0, 64.0, 32.0), 0.6, 1.8), kind: None, ..cow(0, DVec3::ZERO) }];
+            for k in 0..n {
+                let at = DVec3::new((k % 50) as f64 * 1.28 + 0.5, 64.0, (k / 50) as f64 * 1.6 + 0.5);
+                lv.add_orb(sim::orb::Orb::new(at, DVec3::ZERO, 1 + k as i32));
+            }
+            let mut times = Vec::with_capacity(400);
+            let (mean, worst) = sample_ticks(&mut lv, 400, |_, _| {}, |ns| times.push(ns));
+            times.sort_unstable_by(f64::total_cmp);
+            let middle = (times[199] + times[200]) * 0.5;
+            assert_eq!(lv.orbs.len(), n as usize, "一个都不该并掉、消失");
+            println!("{i} {name}  {:>8.1} / {:>8.1} / {:>8.1}", mean / 1000.0, worst / 1000.0, middle / 1000.0);
         }
     }
 }
@@ -740,7 +767,7 @@ fn enchanted(jar: &std::path::Path) {
     assert!(!all.is_empty(), "没读到附魔");
     let mut make = |item: &str, ench: &str| {
         c.ok(&format!("item replace entity @s weapon.mainhand with {item}[enchantments={{{ench}}}]"));
-        c.host.items[0]
+        c.host.items[0].clone()
     };
     let sword = make("diamond_sword", "sharpness:5").expect("有剑");
     let armor = ["boots", "leggings", "chestplate", "helmet"].map(|p| make(&format!("iron_{p}"), "protection:4"));
@@ -757,7 +784,7 @@ fn enchanted(jar: &std::path::Path) {
         m.enchantments = all.clone();
         m.spawn(zombie, DVec3::new(0.5, 64.0, 2.5), false, false);
         for (k, s) in armor.iter().enumerate() {
-            m.list[0].set_item_slot(EquipmentSlot::ALL[k + 2], *s);
+            m.list[0].set_item_slot(EquipmentSlot::ALL[k + 2], s.clone());
         }
         let from = DVec3::new(0.5, 64.0, 0.5);
         let src = Source::melee(Cause::PlayerAttack, Being::some_player());
@@ -772,11 +799,11 @@ fn enchanted(jar: &std::path::Path) {
     });
     let hurt = rounds(&mut || {
         let mut p = Player::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
-        let [a, b, c, d] = armor;
+        let [a, b, c, d] = armor.clone();
         let start = Instant::now();
         for _ in 0..HITS {
             // 每下都当成刚换上，不然磨坏了；没换时 `update` 只比一遍六格
-            p.vitals.worn.update([None, None, a, b, c, d], &all);
+            p.vitals.worn.update([None, None, a.clone(), b.clone(), c.clone(), d.clone()], &all);
             p.vitals.guard.armor = 15.0;
             (p.vitals.health, p.vitals.cooldown) = (20.0, 0);
             assert!(p.hurt_in(&v, Cause::Mob(sim::mob::Kind::Wolf), 7.0));
@@ -793,7 +820,7 @@ fn enchanted(jar: &std::path::Path) {
             let mut lv = level();
             lv.enchantments = all.clone();
             let player = Player::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
-            let who = Actor::new(&player, pick);
+            let who = Actor::new(&player, pick.clone());
             let start = Instant::now();
             for i in 0..DIGS {
                 let p = IVec3::new((i % 100) as i32, 63 - (i / 10_000) as i32, ((i / 100) % 100) as i32);
@@ -869,11 +896,11 @@ impl Drop for Rules {
 }
 
 fn main() {
-    // 用法：bench_hooks [none|empty|ten|crowd|monsters|villagers|thrown|clouds|arrows|stands|walkers|enchanted <jar>]，不写就跑 enchanted 以外的（每种一个子进程，事件总线各建各的）
+    // 用法：bench_hooks [none|empty|ten|crowd|monsters|villagers|thrown|clouds|orbs|arrows|stands|walkers|enchanted <jar>]，不写就跑 enchanted 以外的（每种一个子进程，事件总线各建各的）
     let arg = std::env::args().nth(1);
     let Some(case) = arg else {
         let me = std::env::current_exe().expect("找不到自己");
-        for c in ["none", "empty", "ten", "crowd", "monsters", "villagers", "thrown", "clouds", "arrows", "stands", "walkers"] {
+        for c in ["none", "empty", "ten", "crowd", "monsters", "villagers", "thrown", "clouds", "orbs", "arrows", "stands", "walkers"] {
             let ok = std::process::Command::new(&me).arg(c).status().expect("跑子进程").success();
             assert!(ok, "{c} 这种情况失败了");
         }
@@ -913,6 +940,9 @@ fn main() {
     }
     if case == "clouds" {
         return clouds();
+    }
+    if case == "orbs" {
+        return orbs();
     }
     if case == "stands" {
         return stands();

@@ -28,6 +28,7 @@ impl Edits<'_> {
         // 够不着的不量，射线很贵；次序照旧和 `bodies` 一样
         let seen = self.lv.bodies.iter().map(|b| if b.id != by && b.living && reaches(c, power, b.bbox.feet()) { self.seen_percent(c, &b.bbox) } else { 0.0 }).collect();
         self.lv.events.push(Event::WindBurst { pos: c, power, seen, by });
+        self.blast_orbs(c, power, false);
         // `ServerExplosion.isSmall`
         let name = if power < 2.0 { "gust_emitter_small" } else { "gust_emitter_large" };
         let id = world::Identifier::of("minecraft", name).expect("原版的名字");

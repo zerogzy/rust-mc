@@ -203,7 +203,7 @@ impl Controller {
             return Vec::new();
         }
         self.send_actions();
-        self.replica.inventory.shadow(&mut self.game, &self.replica.items);
+        self.replica.inventory.shadow(&mut self.game);
         self.game.menu.enchantments = self.replica.enchantments.clone();
         self.replica.block_entities.shadow(self.replica.inventory.menu.id != 0, &mut self.game.lv);
         screens
@@ -641,6 +641,7 @@ impl Controller {
         let p = &self.game.player;
         let eye = p.pos + DVec3::Y * p.eye_height_target() as f64;
         fx.show(self.replica.effects.take(), eye);
+        fx.picked_orbs(&mut self.replica.objects.takes);
         self.game.lv.clouds.iter().for_each(|c| fx.world.cloud(c, eye));
         self.replica.entities.tick_arrows(|at, color, n| fx.world.arrow_puff(at, color, n, eye));
         self.game.lv.thrown.iter().filter(|t| t.in_water(&*w)).for_each(|t| fx.world.thrown_bubbles(t, eye));
@@ -1131,12 +1132,12 @@ pub fn send_actions(game: &mut Game, replica: &mut crate::replica::Replica, loca
         if matches!(a, ::game::Action::ContainerClose { container_id } if container_id != inventory.menu.id) {
             continue;
         }
-        if let Some(p) = server::action::write(&a, inventory.state_id, &game.lv) {
+        if let Some(p) = server::action::write(&a, inventory.state_id) {
             // 发不出去的已经断了
             let _ = local.connection.send_any(p);
             inventory.sent(&a);
         } else if let ::game::Action::Ui(u) = &a {
-            server::payloads::send_ui_from(local.connection.handle(), u.clone(), &game.lv);
+            server::payloads::send_ui(local.connection.handle(), u.clone());
             inventory.sent(&a);
         }
     }

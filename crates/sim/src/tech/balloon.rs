@@ -14,7 +14,7 @@ use crate::uses::Hand;
 
 /// 物品上的高度（没有 = 0）。
 pub fn offset(s: &Stack) -> i32 {
-    if s.tag == 0 || s.name() != "balloon" {
+    if s.data.is_none() || s.name() != "balloon" {
         return 0;
     }
     match s.tech() {

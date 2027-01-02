@@ -213,7 +213,7 @@ pub fn shots(out: &mut crate::blockitem::Verts, hooks: &modapi::Hooks, list: &[s
         let p = s.old.lerp(s.pos, pt as f64);
         let (a, b) = light(p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32);
         // 着火的箭：火苗，自己也是亮的（EntityRenderer.getBlockLightLevel）
-        let burning = s.arrow.is_some_and(|a| a.fire > 0);
+        let burning = s.arrow.clone().is_some_and(|a| a.fire > 0);
         let b = if burning { 15 } else { b };
         if burning {
             let back = cam_q * Vec3::Z;

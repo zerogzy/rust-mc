@@ -36,6 +36,35 @@ fn mail() {
     assert_eq!(r.loose("diamond"), 3);
 }
 
+/// 重制版家具 / 邮件 / 包裹里的套箱和寄件信息随包到达。
+#[test]
+fn 包裹的内容走网络组件() {
+    use modapi::{NetworkStack, SavedStacks};
+    use refurbished_furniture::home::Parcel;
+    use serde_json::{Value, json};
+    use sim::{components, item::Name};
+
+    server::world::save::install_codecs(crate::testkit::install());
+    let 盒子 = st("shulker_box", 1).unwrap().with_contents(vec![st("diamond", 3)]);
+    let 箱子 = st("crate", 1).unwrap().with_contents(vec![None, Some(盒子)]).with_title(Name::new("礼物箱"));
+    let 包裹 = bench::wrap(&Parcel { from: "甲".into(), note: "请收好".into(), items: SavedStacks(vec![箱子.clone()]) }).expect("包裹打包成功");
+
+    let 包 = server::stack::write(&包裹);
+    assert!(包.components.iter().any(|(名, _)| 名.as_str() == "rust_mc:inside"), "包裹内容须进入网络组件");
+    let 字节 = serde_json::to_vec(&NetworkStack(包裹)).unwrap();
+    let NetworkStack(收到) = serde_json::from_slice(&字节).unwrap();
+    assert_eq!(收到.contents(), &[Some(箱子.clone())], "套箱、空格和箱名应随包到达");
+    let 拆开 = bench::unwrap(&收到).expect("收到的包裹能拆开");
+    assert_eq!(拆开.items.0, [箱子]);
+
+    let 自定义数据 = components::patch(收到.comps())["minecraft:custom_data"].as_ref().unwrap().as_compound().unwrap();
+    assert_eq!(自定义数据.len(), 1, "自定义数据只应有寄件信息");
+    let mut 寄件信息: Value = serde_json::from_str(自定义数据["refurbished_furniture:package"].as_str().unwrap()).unwrap();
+    let 旧内容 = 寄件信息.as_object_mut().unwrap().remove("items");
+    assert!(旧内容.is_none_or(|内容| 内容.as_array().is_some_and(Vec::is_empty)), "自定义数据不应嵌入存档物品");
+    assert_eq!(寄件信息, json!({"from": "甲", "note": "请收好"}), "寄件人与附言保留，且无存档内容表或引用");
+}
+
 // refurbished-furniture / 邮件 / 寄到；地址不对；邮箱满了告诉寄的人为什么
 #[test]
 fn mail_from_the_screen() {

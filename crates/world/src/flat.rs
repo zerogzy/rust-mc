@@ -40,6 +40,11 @@ fn layers_of(settings: &Value) -> Result<Vec<Layer>, String> {
     list.iter().map(|l| one(l).ok_or_else(|| format!("超平坦的设置不对：这一层要写 block 和 height：{l}"))).collect()
 }
 
+/// 数据包解码时先检查层列表，能否生成（高度、方块注册）另判。
+pub fn validate_layers(settings: &Value) -> Result<(), String> {
+    layers_of(settings).map(|_| ()).map_err(|e| format!("layers：{e}"))
+}
+
 /// 每一列都一样，共用一份。
 struct Flat {
     column: Arc<Column>,

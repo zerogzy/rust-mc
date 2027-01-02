@@ -182,13 +182,15 @@ fn imbue_recipe_from_a_mod_jar() {
     let named = |n: &str| Stack::named(n, 1).unwrap_or_else(|| panic!("没有物品 {n}"));
     let (iron, gold): (Slot, Slot) = (Some(named("minecraft:iron_axe")), Some(named("minecraft:golden_axe")));
     // 周围八格是标签里的两种斧子
-    let ring = |centre: Slot| -> [Slot; 9] { [iron, gold, iron, gold, centre, iron, gold, iron, gold] };
+    let ring = |centre: Slot| -> [Slot; 9] {
+        [iron.clone(), gold.clone(), iron.clone(), gold.clone(), centre, iron.clone(), gold.clone(), iron.clone(), gold.clone()]
+    };
     let three = Stack { count: 3, ..named("minecraft:diamond") };
 
     let contents = PotionContents { custom_color: Some(0x12_3456), custom_effects: vec![MobEffectInstance::new(Effect::Speed, 200, 1)], ..Default::default() };
     for source in ["minecraft:apple", "minecraft:stick"] {
         let mut centre = named(source);
-        assert_eq!(rules.craft(&ring(Some(centre)), 3), Some(three), "{source} 没有药水内容，产出也没有");
+        assert_eq!(rules.craft(&ring(Some(centre.clone())), 3), Some(three.clone()), "{source} 没有药水内容，产出也没有");
         contents.put(&mut centre);
         let out = rules.craft(&ring(Some(centre)), 3).unwrap_or_else(|| panic!("{source} 应合成得出"));
         assert_eq!((out.name(), out.count), ("diamond", 3));
@@ -196,16 +198,16 @@ fn imbue_recipe_from_a_mod_jar() {
     }
 
     let apple: Slot = Some(named("minecraft:apple"));
-    assert_eq!(rules.craft(&ring(iron), 3), None, "中间不是 source");
+    assert_eq!(rules.craft(&ring(iron.clone()), 3), None, "中间不是 source");
     assert_eq!(rules.craft(&ring(None), 3), None, "中间空着");
     for i in (0..9).filter(|&i| i != 4) {
-        for wrong in [None, apple] {
-            let mut grid = ring(apple);
-            grid[i] = wrong;
+        for wrong in [None, apple.clone()] {
+            let mut grid = ring(apple.clone());
+            grid[i] = wrong.clone();
             assert_eq!(rules.craft(&grid, 3), None, "第 {i} 格是 {:?}", wrong.map(|s| s.name()));
         }
     }
-    assert_eq!(rules.craft(&[iron, iron, iron, apple], 2), None, "背包的 2×2 里合不出来");
+    assert_eq!(rules.craft(&[iron.clone(), iron.clone(), iron.clone(), apple], 2), None, "背包的 2×2 里合不出来");
 }
 
 // tipped-arrows / 合成药箭（写错的 `crafting_imbue`：跳过，各写一条含有配方 id 的警告，别的配方照旧）
@@ -228,10 +230,10 @@ fn malformed_imbue_recipes_are_skipped() {
     assert!(!lines.iter().any(|l| l.contains("rmc_test_a:imbue_ok")), "{lines:#?}");
 
     let one = |n: &str| -> Slot { Some(Stack::named(n, 1).unwrap_or_else(|| panic!("没有物品 {n}"))) };
-    let ring = |centre: Slot, around: Slot| -> [Slot; 9] { std::array::from_fn(|i| if i == 4 { centre } else { around }) };
+    let ring = |centre: Slot, around: Slot| -> [Slot; 9] { std::array::from_fn(|i| if i == 4 { centre.clone() } else { around.clone() }) };
     let (apple, dirt, stick) = (one("minecraft:apple"), one("minecraft:dirt"), one("minecraft:stick"));
-    assert_eq!(rules.craft(&ring(apple, stick), 3), one("minecraft:diamond"), "好的那条照旧");
-    for (centre, around) in [(apple, dirt), (dirt, dirt), (apple, apple), (apple, None), (None, dirt)] {
+    assert_eq!(rules.craft(&ring(apple.clone(), stick), 3), one("minecraft:diamond"), "好的那条照旧");
+    for (centre, around) in [(apple.clone(), dirt.clone()), (dirt.clone(), dirt.clone()), (apple.clone(), apple.clone()), (apple, None), (None, dirt)] {
         assert_eq!(rules.craft(&ring(centre, around), 3), None, "坏的几条都没加载");
     }
 }

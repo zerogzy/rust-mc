@@ -733,7 +733,7 @@ fn 自己世界里的箭() {
         g.mobs.shots = vec![shot];
     };
     s.beside().on_server(move |g, _| shoot(g)).expect("服务端在");
-    let arrow = |s: &Single| s.c.replica.entities.shots().first().and_then(|x| x.arrow);
+    let arrow = |s: &Single| s.c.replica.entities.shots().first().and_then(|x| x.arrow.clone());
     s.wait("看见箭", |s| arrow(s).is_some());
     let (mut pitch, mut shakes) = (vec![], vec![]);
     s.wait("箭扎在地上，抖完了", |s| {
@@ -750,7 +750,7 @@ fn 自己世界里的箭() {
     assert!(pitch.is_sorted_by(|a, b| a >= b) && pitch.last().unwrap() < &0.0, "往下掉时低头：{pitch:?}");
     shakes.dedup();
     assert_eq!(shakes, [7, 6, 5, 4, 3, 2, 1, 0], "从 7 刻抖到 0");
-    let there = s.beside().on_server(|g, _| g.mobs.shots[0].arrow.unwrap()).unwrap();
+    let there = s.beside().on_server(|g, _| g.mobs.shots[0].arrow.clone().unwrap()).unwrap();
     let here = arrow(&s).unwrap();
     assert_eq!((here.y_rot, here.x_rot), (there.y_rot, there.x_rot), "朝向和服务端一样");
     let ground = here.ground;

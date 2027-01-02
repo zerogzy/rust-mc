@@ -96,8 +96,8 @@ impl Seen {
         g.blit_sprite(sprite, x + SCROLLER_X, y + 13 + (41.0 * self.offs) as i32, 12, 15, WHITE);
         if self.full {
             g.blit_sprite(ERROR, x + 143 - 5, y + 57 - 5, 26, 26, WHITE);
-        } else if let Some(s) = self.result {
-            self.preview(g, &s);
+        } else if let Some(s) = &self.result {
+            self.preview(g, s);
         }
         self.hovered = self.button_at(mouse).filter(|i| self.selected != Some(*i)).map(|i| (i, mouse));
         if !self.shows() {
@@ -145,7 +145,7 @@ impl Seen {
         let own = g.translate("container.inventory", &[]);
         g.text(&own, self.left + 8, self.top + 72, TEXT, false);
         if let Some((i, (x, y))) = self.hovered {
-            let color = self.inputs[1].and_then(|s| dye_color(&s)).unwrap_or(0);
+            let color = self.inputs[1].as_ref().and_then(dye_color).unwrap_or(0);
             let name = g.translate(&format!("block.minecraft.banner.{}.{}", self.list[i], COLORS[color as usize]), &[]);
             g.tooltip(&[(name, WHITE)], x, y);
         }
@@ -174,10 +174,10 @@ impl MenuPainter for Painter {
     /// `containerChanged`：原料没变就不重算。
     fn see_block(&self, view: &BlockMenuView, _: &[Slot]) {
         let mut s = self.lock();
-        (s.left, s.top, s.result) = (view.left, view.top, view.result);
-        let inputs = [view.inputs[0], view.inputs[1], view.inputs[2]];
-        if s.inputs != inputs {
-            (s.inputs, s.list, s.full) = (inputs, selectable(&inputs), is_full(&inputs[0]));
+        (s.left, s.top, s.result) = (view.left, view.top, view.result.clone());
+        let inputs = &view.inputs[..3];
+        if s.inputs.as_slice() != inputs {
+            (s.inputs, s.list, s.full) = ([inputs[0].clone(), inputs[1].clone(), inputs[2].clone()], selectable(inputs), is_full(&inputs[0]));
         }
         s.selected = view.extra.first().and_then(|b| usize::try_from(*b as i8).ok());
         if s.start_row >= s.rows() {

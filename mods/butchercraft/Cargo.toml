@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 
 # 屠宰工艺（Butchercraft 2.x）的移植（openspec 变更 butchercraft-mod）。只依赖 modapi。
-# assets/、data/、tables/ 和 src/resources.in 由 tools/屠宰导出/导出.py 从资源库写出来。
+# assets/、data/、tables/ 和 src/resources.in 由 mods/butchercraft/tools/导出.py 从资源库写出来。
 
 [dependencies]
 modapi = { path = "../../crates/modapi" }

@@ -59,7 +59,7 @@ fn finalize_spawn(c: &mut SpawnFinish) {
 }
 
 pub fn register(r: &mut Registrar) -> EntityKey {
-    let key = crate::mob(r, "husk", EntityTypeBuilder::of(class(), MobCategory::Monster).sized(0.6, 1.95).eye_height(1.74).client_tracking_range(8), zombie::attributes());
+    let key = crate::mob(r, "husk", EntityTypeBuilder::of(class(), MobCategory::Monster).sized(0.6, 1.95).eye_height(1.74).client_tracking_range(8).experience(zombie::xp), zombie::attributes());
     r.spawn_placement(key, SpawnPlacementType::OnGround, Heightmap::MotionBlockingNoLeaves, check_surface_monsters_spawn_rules, Operation::And);
     key
 }

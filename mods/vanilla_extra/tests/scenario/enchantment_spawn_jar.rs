@@ -179,8 +179,8 @@ fn 打死了掉下来() {
     let want = [("minecraft:protection".to_string(), 2)];
     let mut c = hardest();
     c.ok(&format!("item replace entity @s weapon.mainhand with {}", text("iron_helmet", PROTECTION)));
-    let helmet = c.host.items[0];
-    carries(helmet, "iron_helmet", PROTECTION);
+    let helmet = c.host.items[0].clone();
+    carries(helmet.clone(), "iron_helmet", PROTECTION);
     let g = &mut c.host.game;
     let zombie = kind("zombie");
 
@@ -189,7 +189,7 @@ fn 打死了掉下来() {
     for _ in 0..300 {
         wipe(g);
         let id = g.mobs.spawn(zombie, NEAR, false, false);
-        g.mobs.get_mut(id).unwrap().set_item_slot(EquipmentSlot::Head, helmet);
+        g.mobs.get_mut(id).unwrap().set_item_slot(EquipmentSlot::Head, helmet.clone());
         let drops = g.kill(id, true);
         assert!(!g.mobs.get(id).unwrap().alive(), "前提：打死了");
         dropped.extend(drops.into_iter().filter(|s| s.name() == "iron_helmet"));
@@ -201,25 +201,25 @@ fn 打死了掉下来() {
 
     wipe(g);
     let id = g.mobs.spawn(zombie, NEAR, false, false);
-    g.mobs.get_mut(id).unwrap().set_item_slot(EquipmentSlot::Head, helmet);
+    g.mobs.get_mut(id).unwrap().set_item_slot(EquipmentSlot::Head, helmet.clone());
     let mut drops = Drops::new();
-    drops.spawn_item(NEAR, DVec3::ZERO, dropped[0], 10);
+    drops.spawn_item(NEAR, DVec3::ZERO, dropped[0].clone(), 10);
     let world = WorldData::capture("rmc-test", 7, 0.0, PlayerData::capture(&g.player, &Default::default()), &drops, LevelData::default(), &g.mobs);
     let root = Root(testkit::temp_root("enchanted-gear"));
     testkit::write(&root.0, "w", &Default::default(), world).expect("写得成");
-    let file = std::fs::read_to_string(root.0.join("w").join("world.json")).expect("应有 world.json");
+    let file = std::fs::read_to_string(testkit::overworld_dir(&root.0, "w").join("level.json")).expect("应有主世界 level.json");
     assert!(file.contains("protection"), "文件里写的是附魔的名字，不是这次运行的编号");
 
     let l = save::open(&root.0, "w").expect("打得开");
     let world = l.world.as_ref().expect("应有 world.json");
     let mut back = Drops::new();
-    world.restore_drops(&mut back);
+    world.overworld.restore_drops(&mut back);
     let [item] = &back.list[..] else { panic!("应正好一个掉落物，有 {} 个", back.list.len()) };
     assert_eq!(item.stack, dropped[0], "地上的头盔和存之前一样");
     assert_eq!(read(&item.stack, ENCHANTMENTS), want, "重开以后地上的头盔还是保护 II");
     let mut mobs = Mobs::new(8);
     mobs.set_hooks(g.hooks.clone());
-    world.restore_mobs(&mut mobs);
+    world.overworld.restore_mobs(&mut mobs);
     let [m] = &mobs.list[..] else { panic!("应正好一只生物，有 {} 只", mobs.list.len()) };
     assert_eq!((m.kind, m.item_by_slot(EquipmentSlot::Head)), (zombie, helmet), "重开以后僵尸头上的也在");
 }
@@ -324,7 +324,7 @@ fn 变过来的不添装备也不附魔() {
     for name in ["zombie", "husk", "zombie_villager"] {
         for _ in 0..500 {
             let bare = spawned(g, name, None, Why::Conversion).gear();
-            assert_eq!(bare, [None; 6], "{name} 不添装备");
+            assert_eq!(bare, [const { None }; 6], "{name} 不添装备");
             let gear = spawned(g, name, Some("iron_sword"), Why::Conversion).gear();
             assert_eq!(gear.iter().flatten().count(), 5, "前提：带着的都在");
             assert!(!gear.iter().flatten().any(enchanted), "{name} 带过来的不附魔：{gear:?}");

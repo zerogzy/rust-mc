@@ -29,6 +29,30 @@ fn split(c: Col) -> (Col, usize, u32) {
 }
 
 impl Generated {
+    /// 缺生成记录时按改过的区块补过标记。开世界时模组才划区，把区内的标记去掉。
+    /// 按已有的区域截取位图，不逐列遍历整个矩形。
+    pub(crate) fn forget_area(&mut self, (x, z): Col, (u, v): Col) {
+        let (x0, x1, z0, z1) = (x.min(u), x.max(u), z.min(v), z.max(v));
+        self.regions.retain(|&(rx, rz), sets| {
+            if !(x0 >> 5..=x1 >> 5).contains(&rx) || !(z0 >> 5..=z1 >> 5).contains(&rz) {
+                return true;
+            }
+            let start = if rx == x0 >> 5 { x0 & 31 } else { 0 };
+            let end = if rx == x1 >> 5 { x1 & 31 } else { 31 };
+            let mask = (u32::MAX << start) & (u32::MAX >> (31 - end));
+            sets.retain_mut(|(_, bits)| {
+                for (i, row) in bits.iter_mut().enumerate() {
+                    if (z0..=z1).contains(&((rz << 5) + i as i32)) && *row & mask != 0 {
+                        *row &= !mask;
+                        self.dirty = true;
+                    }
+                }
+                bits.iter().any(|&b| b != 0)
+            });
+            !sets.is_empty()
+        });
+    }
+
     /// 旧存档没有记录：这些列当作在没有地物时生成的。
     pub fn legacy(cols: impl IntoIterator<Item = Col>) -> Self {
         let mut g = Self::default();
@@ -133,6 +157,23 @@ impl Generated {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn forget_area_across_regions() {
+        let keep = [(-34, -1), (32, 0), (0, 2), (0, -33)];
+        let clear = [(-33, -32), (-32, -1), (0, 0), (31, 1)];
+        let mut g = Generated::legacy(keep.into_iter().chain(clear));
+        g.dirty = false;
+        g.forget_area((31, 1), (-33, -32));
+        assert!(g.dirty);
+        let back = Generated::decode(&g.encode()).unwrap();
+        for c in keep {
+            assert!(back.set_of(c).is_some(), "{c:?}");
+        }
+        for c in clear {
+            assert!(back.set_of(c).is_none(), "{c:?}");
+        }
+    }
 
     #[test]
     fn write_and_read_back() {

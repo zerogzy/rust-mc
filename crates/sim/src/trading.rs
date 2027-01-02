@@ -96,7 +96,7 @@ impl MerchantOffer {
 
     /// `getCostA`
     pub fn cost_a(&self) -> Stack {
-        Stack { count: self.cost_a_count() as u8, ..self.base_cost_a.stack }
+        Stack { count: self.cost_a_count() as u8, ..self.base_cost_a.stack.clone() }
     }
 
     pub fn update_demand(&mut self) {
@@ -259,7 +259,7 @@ mod tests {
         let o = MerchantOffer::new(ItemCost::new(st("emerald", 3).unwrap()), Some(ItemCost::new(st("compass", 1).unwrap())), st("map", 1).unwrap(), 12, 5, 0.2);
         let (mut a, mut b) = (st("emerald", 5), st("compass", 1));
         assert!(o.take(&mut a, &mut b));
-        assert_eq!((a, b), (st("emerald", 2), None));
+        assert_eq!((&a, &b), (&st("emerald", 2), &None));
         assert!(!o.take(&mut a, &mut b));
     }
 

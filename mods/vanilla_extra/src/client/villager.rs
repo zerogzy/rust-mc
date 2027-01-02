@@ -61,7 +61,7 @@ pub fn create_baby_layer(hat: bool) -> LayerDefinition {
 }
 
 /// `VillagerRenderState` 里用得到的。
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 struct State {
     ty: u8,
     profession: u8,
@@ -136,7 +136,7 @@ impl EntityRenderer for VillagerRenderer {
     }
     /// `VillagerProfessionLayer`
     fn submit_layers(&mut self, s: &LivingEntityRenderState, submit: &mut LayerSubmit) {
-        let Some(v) = s.data.get::<State>().copied() else { return };
+        let Some(v) = s.data.get::<State>() else { return };
         let profession = PROFESSIONS.get(v.profession as usize).copied().unwrap_or("none");
         let ty = TYPES.get(v.ty as usize).map_or("plains", |t| t.0);
         // 沙漠、雪地的衣服自己带着整顶帽子（`type/<种类>.png.mcmeta`），碰上只盖一半的职业帽子就不画
@@ -162,7 +162,7 @@ impl EntityRenderer for VillagerRenderer {
     }
     /// `CrossedArmsItemLayer`
     fn submit_custom(&mut self, s: &LivingEntityRenderState, g: &mut dyn WorldGraphics, pose: Mat4, light: Light) {
-        let Some(stack) = s.data.get::<State>().and_then(|d| d.held_item) else { return };
+        let Some(stack) = s.data.get::<State>().and_then(|d| d.held_item.as_ref()) else { return };
         let root = if s.is_baby { &self.baby.0 } else { &self.adult.0 };
         let Ok(arms) = root.get_child("arms") else { return };
         // translateToArms
@@ -173,7 +173,7 @@ impl EntityRenderer for VillagerRenderer {
             * Mat4::from_scale(Vec3::splat(1.07))
             * Mat4::from_translation(Vec3::new(0.0, 0.13, -0.34))
             * Mat4::from_rotation_x(PI);
-        g.item(&stack, ItemDisplayContext::Ground, at, light);
+        g.item(stack, ItemDisplayContext::Ground, at, light);
     }
 }
 

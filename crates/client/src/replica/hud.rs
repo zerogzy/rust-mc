@@ -1,7 +1,6 @@
 //! 记分板、血条、进度提示的副本（openspec 变更 net-scoreboard）。照 `ClientPacketListener.handleAddObjective` 等、
 //! `BossHealthOverlay.update`、`ClientAdvancements.update`。转换在 `server/src/sync/scoreboard.rs`、`advancement.rs`。
 
-use super::items::Items;
 use protocol::Received;
 use protocol::game::recipes::ClientboundUpdateAdvancements;
 use protocol::game::scoreboard::{BossBar as Wire, BossEventOperation, ClientboundBossEvent};
@@ -49,13 +48,13 @@ impl Hud {
     }
 
     /// 是这一类的包就收下。
-    pub fn packet(&mut self, p: &Received, items: &mut Items) -> bool {
+    pub fn packet(&mut self, p: &Received) -> bool {
         if let Some(list) = scoreboard::read(p) {
             list.into_iter().for_each(|c| self.board.apply(c));
         } else if let Some(e) = p.get::<ClientboundBossEvent>() {
             self.bar(e);
         } else if let Some(a) = p.get::<ClientboundUpdateAdvancements>() {
-            match advancement::read(a, |i| items.read(i)) {
+            match advancement::read(a, server::stack::read) {
                 Ok(list) => self.toasts.extend(list),
                 Err(e) => eprintln!("进度的图标读不出来：{e}"),
             }

@@ -62,6 +62,8 @@ struct Table {
     sounds: Vec<String>,
     seen: Seen,
     creative: bool,
+    /// 背包和鼠标上出现过的、装着不同东西的物品，各留一件。
+    packed: std::collections::HashSet<Stack>,
 }
 
 impl Table {
@@ -71,7 +73,7 @@ impl Table {
         g.inv = crate::testkit::curios_inv();
         let mut gui = Gui::new(None, None, "zh_cn");
         gui.size = GUI;
-        Self { g, w: Flat::default(), gui, out: Vec::new(), sounds: Vec::new(), seen: Seen::default(), creative }
+        Self { g, w: Flat::default(), gui, out: Vec::new(), sounds: Vec::new(), seen: Seen::default(), creative, packed: Default::default() }
     }
 
     /// 往物品栏的空格里塞点东西，不然点不了几下就没东西可点。
@@ -222,6 +224,10 @@ impl Table {
                     sc.tab = all[d.below(all.len())];
                 }
                 _ => {}
+            }
+            let inv = &self.g.inv;
+            for s in inv.items.iter().chain([&inv.carried]).flatten().filter(|s| !s.contents().is_empty()) {
+                self.packed.insert(Stack::new(s.id, 1).with_contents(s.contents().to_vec()));
             }
             let shown = sc.under(&self.g.inv, x, y);
             let result = sc.test_slot_of(SlotRef::Result).map(|i| sc.test_slot_center(i)).and_then(|(x, y)| sc.under(&self.g.inv, x, y));
@@ -397,14 +403,12 @@ fn 乱点自己的物品栏每步结果相同() {
 }
 
 /// 右键能往里装的东西（工具箱）对着箱子和物品栏乱点。
-fn bags() -> (Vec<String>, Seen, u32) {
+fn bags() -> (Vec<String>, Seen, usize) {
     let mut t = Table::new(false);
     let mut d = Dice(7005);
     let small: Vec<BlockId> = ["toolbox", "toolbox", "toolbox", "toolbox", "toolbox", "bread", "apple", "cooked_beef", "iron_pickaxe", "copper_wire_coil", "torch"].iter().filter_map(|n| reg().item(n)).collect();
     assert!(small.len() > 8, "前提：要用的东西大多要有，只有 {}", small.len());
-    let mut packed = 0;
     for name in ["chest", "barrel", "chest"] {
-        packed += t.g.lv.packs.len() as u32;
         t.put(reg().default_of(name).unwrap());
         let m = t.open().unwrap_or_else(|| panic!("{name} 应打得开"));
         let mut sc = Screen::try_block(m, t.w.block(0, 64, 2), &t.g.lv, GUI, &[[false; 2]; 4]).unwrap();
@@ -414,7 +418,7 @@ fn bags() -> (Vec<String>, Seen, u32) {
     let mut sc = Screen::open(false, Tab::Inventory, GUI, &[[false; 2]; 4]);
     t.g.menu = sc.c.clone();
     t.play(&mut d, &mut sc, "own", 1000, &small);
-    packed += t.g.lv.packs.len() as u32;
+    let packed = t.packed.len();
     let (out, seen) = finish(t, "bags");
     (out, seen, packed)
 }
@@ -424,6 +428,6 @@ fn bags() -> (Vec<String>, Seen, u32) {
 fn 乱点装东西的物品每步结果相同() {
     let (a, seen, packed) = bags();
     same(&a, &bags().0, "工具箱");
-    println!("{seen:?} 打过 {packed} 个包");
+    println!("{seen:?} 装出过 {packed} 种");
     assert!(packed > 20 && seen.moved > 500, "前提：应往工具箱里装过东西 {seen:?} {packed}");
 }

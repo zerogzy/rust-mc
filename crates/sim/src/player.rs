@@ -107,6 +107,8 @@ pub struct Player {
     pub attachments: crate::attach::Attachments,
     /// 哪些物品现在用不了（`Player.getCooldowns`）；`Game::body_tick` 每刻走一下。
     pub cooldowns: crate::cooldown::ItemCooldowns,
+    /// 还要几刻才能再捡经验球（`takeXpDelay`），不存档。
+    pub take_xp_delay: u8,
     /// 模组把他藏起来了（[`crate::hooks::Cmd::Hide`]）：第三人称不画，生物丢目标。
     pub hidden: bool,
     /// 玩家名（`getName`）；不知道是谁时是空的。
@@ -287,6 +289,7 @@ impl Player {
             name: String::new(),
             attachments: Default::default(),
             cooldowns: Default::default(),
+            take_xp_delay: 0,
             hidden: false,
             pos,
             old_pos: pos,

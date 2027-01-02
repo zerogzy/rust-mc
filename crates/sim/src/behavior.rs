@@ -162,6 +162,7 @@ pub mod over {
     pub const PLAYER_WILL_DESTROY: u32 = 4096;
     /// `getSignal`、`getDirectSignal` 里任何一个；只对 `is_signal_source` 为真的状态问。
     pub const SIGNAL: u32 = 8192;
+    pub const EXP_DROP: u32 = 16384;
 }
 
 /// 门、活板门、栅栏门的开关（26.3 `BlockSetType`、`WoodType` 里用到的）。声音名不写 `minecraft:`。
@@ -667,6 +668,12 @@ pub trait BlockBehaviour: Send + Sync + 'static {
     /// 客户端在玩家附近随机抽到它时冒点粒子、出点声（`animateTick`）。[`animates`](Self::animates) 是真的才调。
     fn animate_tick(&self, a: &mut Animate, state: BlockId, pos: IVec3) {
         let _ = (a, state, pos);
+    }
+
+    /// 用 `tool` 拆掉给几点经验（NeoForge `getExpDrop`），附魔算之前的。
+    fn exp_drop(&self, c: &mut BlockCtx, state: BlockId, pos: IVec3, tool: &Slot) -> i32 {
+        let _ = (c, state, pos, tool);
+        0
     }
 
     /// 有没有 [`animate_tick`](Self::animate_tick)。

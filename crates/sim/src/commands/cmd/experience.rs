@@ -5,6 +5,7 @@ use crate::commands::args::Ty;
 use crate::commands::exec::{Ctx, Tally};
 use crate::commands::source::Source;
 use crate::commands::tree::{Args, Node, arg, lit};
+use crate::experience::Gain;
 
 pub fn nodes() -> [Node; 2] {
     let one = |name| {
@@ -28,12 +29,7 @@ fn add(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let who = c.players(s, a.target("target")?)?;
     let (n, levels) = (a.int("amount")?, a.has("levels"));
     let tally = c.each(&who, |c| {
-        let p = c.host.player_mut();
-        if levels {
-            p.give_xp_levels(n);
-        } else {
-            p.give_xp(n);
-        }
+        c.host.gain(if levels { Gain::Levels(n) } else { Gain::Points(n) });
         Ok(1)
     })?;
     let keys = if levels {

@@ -103,6 +103,24 @@ fn sauce(r: &mut Rig, under: BlockId) -> IVec3 {
     p
 }
 
+/// 带着原料的厨锅从手上放下后，仍有九格并能开始煮。
+#[test]
+fn 放下带原料的厨锅() {
+    let mut r = Rig::new();
+    lit_stove(&mut r, [3, 64, 3]);
+    let mut contents = vec![None; 8];
+    (contents[0], contents[1], contents[7]) = (st("tomato", 1), st("tomato", 1), st("bowl", 1));
+    let pot = st("cooking_pot", 1).unwrap().with_contents(contents.clone());
+    let p = r.place(Some(pot), [3, 65, 3]);
+    assert!(reg().same_block(r.at(p), block("cooking_pot")), "前提：厨锅已放在炉灶上");
+    assert!(r.held().is_none(), "前提：手里的厨锅已用掉");
+
+    r.tick();
+    contents.push(None);
+    assert_eq!(r.g.lv.entities.get(&p).expect("厨锅应有方块实体").items, contents, "走一刻后九格和锅里的东西都应在");
+    assert!(r.edit(|e| data::<Pot>(e, p).time) > 0, "放下的厨锅应开始煮");
+}
+
 /// 场景「煮一锅」
 #[test]
 fn 煮一锅() {

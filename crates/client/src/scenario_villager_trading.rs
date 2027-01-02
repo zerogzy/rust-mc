@@ -173,7 +173,7 @@ fn 联机() {
         });
         let after = same(&mut s, "换了一次");
         assert_eq!((after.offers.0[2].uses, after.xp), (1, 4), "这笔用掉一次，村民多 2 点经验");
-        let held = remote::person(&mut s.server, |g| (g.inv.carried, Shop::inputs(g))).expect("Alice 在服务器的世界里");
+        let held = remote::person(&mut s.server, |g| (g.inv.carried.clone(), Shop::inputs(g))).expect("Alice 在服务器的世界里");
         assert_eq!(held, (Some(st("emerald", 1)), Some(st("wheat", 17))), "服务器上手里的和原料格");
     });
 }

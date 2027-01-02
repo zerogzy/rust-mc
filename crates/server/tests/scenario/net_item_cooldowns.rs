@@ -35,7 +35,7 @@ fn bread() -> Stack {
 /// 饿着、主手拿着面包。
 fn hold_bread(g: &mut Game) {
     g.player.vitals.food = 10;
-    (g.inv.items, g.inv.offhand, g.inv.selected) = ([None; 36], None, 0);
+    (g.inv.items, g.inv.offhand, g.inv.selected) = ([const { None }; 36], None, 0);
     g.inv.items[0] = Some(bread());
 }
 
@@ -267,7 +267,7 @@ impl Saved {
     #[track_caller]
     fn fresh(&mut self, who: u32, what: &str) {
         self.on(who, |g, w| {
-            let held: Slot = g.inv.items[0];
+            let held: Slot = g.inv.items[0].clone();
             assert_eq!((held, g.player.vitals.food), (Some(bread()), 10), "前提：{what}，别的照原样存下来了");
             assert!(!g.player.cooldowns.is_on_cooldown(&bread()), "{what}，不在冷却");
             g.inv.selected = 0;

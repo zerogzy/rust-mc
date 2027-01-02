@@ -169,7 +169,7 @@ impl Rig {
 
     /// `generated.json` 和它的备份。
     fn records(&self) -> [PathBuf; 2] {
-        ["generated.json", "generated.json.bak"].map(|n| self.root.join(WORLD).join(n))
+        ["generated.json", "generated.json.bak"].map(|n| save::testkit::overworld_dir(&self.root, WORLD).join(n))
     }
 
     /// 没有地物时新建世界，加载 (0, 0) 和周围 8 列，保存关闭。返回这 9 列（次序同 [`around`]）。
@@ -244,7 +244,7 @@ fn 后装的地物不进去过的区块() {
 
         g.close();
         let w: serde_json::Value = serde_json::from_slice(&fs::read(g.root.join(WORLD).join("world.json")).expect("读 world.json")).expect("解析 world.json");
-        assert_eq!(w["version"], 3, "存档版本号应不变");
+        assert_eq!(w["version"], 4, "装了地物存档版本号应不变");
     });
 }
 

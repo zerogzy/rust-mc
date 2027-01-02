@@ -661,6 +661,7 @@ impl Edits<'_> {
         let mut n = self.lv.bodies.iter().filter(|b| b.bbox.intersects(&bb)).count();
         if !stone {
             n += self.lv.loose.iter().filter(|l| l.stack.is_some() && crate::Aabb::at_feet(l.pos, 0.25, 0.25).intersects(&bb)).count();
+            n += self.lv.orbs.iter().filter(|o| o.bbox().intersects(&bb) && self.loaded_at(o.pos.floor().as_ivec3())).count();
         }
         let (new, now, again) = if weighted {
             let max = if reg().block(id).name.starts_with("light") { 15 } else { 150 };
@@ -682,7 +683,9 @@ impl Edits<'_> {
 
     pub(crate) fn check_tripwire(&mut self, p: IVec3, id: BlockId) {
         let bb = crate::Aabb::new(p.as_dvec3(), p.as_dvec3() + DVec3::new(1.0, if on(id, "attached") { 0.15625 } else { 0.5 }, 1.0));
-        let now = self.lv.bodies.iter().any(|b| b.bbox.intersects(&bb)) || self.lv.loose.iter().any(|l| l.stack.is_some() && crate::Aabb::at_feet(l.pos, 0.25, 0.25).intersects(&bb));
+        let now = self.lv.bodies.iter().any(|b| b.bbox.intersects(&bb))
+            || self.lv.loose.iter().any(|l| l.stack.is_some() && crate::Aabb::at_feet(l.pos, 0.25, 0.25).intersects(&bb))
+            || self.lv.orbs.iter().any(|o| o.bbox().intersects(&bb) && self.loaded_at(o.pos.floor().as_ivec3()));
         if now != on(id, "powered") {
             self.set(p, withb(id, "powered", now));
             self.wire_to_hooks(p);
@@ -1291,13 +1294,16 @@ impl Edits<'_> {
         if let Some(b) = crate::item_behavior::of(s.id) {
             b.update_custom_block_entity_tag(&mut crate::behavior::BlockCtx { e: self }, p, &s);
         }
-        if !s.title.is_empty() && (slots(kind(self.get(p))) > 0 || crate::block_entity::of_state(self.get(p)).is_some()) {
-            self.entity(p).title = s.title.clone();
+        if !s.title().is_empty() && (slots(kind(self.get(p))) > 0 || crate::block_entity::of_state(self.get(p)).is_some()) {
+            self.entity(p).title = s.title().clone();
         }
-        if let Some(items) = (s.tag as usize).checked_sub(1).and_then(|i| self.lv.packs.get(i)).cloned() {
-            self.entity(p).items = items;
+        if !s.contents().is_empty() {
+            let n = crate::level::slot_count(self.get(p));
+            if n > 0 {
+                self.entity(p).items = s.contents_sized(n);
+            }
         }
-        if !s.comps.is_empty() {
+        if !s.comps().is_empty() {
             self.unpack_components(p, &s);
         }
     }

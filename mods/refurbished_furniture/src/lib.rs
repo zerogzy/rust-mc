@@ -1,7 +1,7 @@
 //! 重制版家具（MrCrayfish's Furniture Mod: Refurbished）的移植：桌椅柜子、电器和电线、厨具、工作站、邮箱和邮筒、电脑
 //! （openspec 变更 refurbished-furniture-mod，`specs/refurbished-furniture`）。
 //!
-//! 方块、外形、配方在 `tables/`（`tools/家具导出/导出.py` 写的）；规则在 [`blocks`]、[`kitchen`]、[`power`]、[`water`]、[`bench`]、
+//! 方块、外形、配方在 `tables/`（`mods/refurbished_furniture/tools/导出.py` 写的）；规则在 [`blocks`]、[`kitchen`]、[`power`]、[`water`]、[`bench`]、
 //! [`tv`]，画面和界面在 [`client`]，两边之间的消息在 [`net`]。
 
 /// 自带的贴图、模型、声音、文字、配方。

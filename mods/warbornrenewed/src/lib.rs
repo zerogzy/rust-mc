@@ -3,7 +3,7 @@
 //!
 //! 护甲、电子战背包的附带数据第 0 位：夜视仪放下（NVG_DOWN）、背包开着（REB_ENABLED）。换迷彩（护甲 + 染料）时跟着走。
 
-/// 自带的模型、贴图、声音、文字、配方（`tools/WarBorn导出/导出.py` 写的清单）。
+/// 自带的模型、贴图、声音、文字、配方（`mods/warbornrenewed/tools/导出.py` 写的清单）。
 pub static RESOURCES: &[(&str, &[u8])] = &include!("resources.in");
 
 mod items;

@@ -430,6 +430,29 @@ fn too_large_by_modified_client() {
     }
 }
 
+/// net-id-tables / 装着的东西的上限照原版 / 消息太大：默认的上限就是 8 MiB，多一个字节断开，那条消息不交给上面
+#[test]
+fn over_8_mib_by_modified_client() {
+    const MAX: u32 = 8 << 20;
+    let l = listen(server_config());
+    let mut raw = Raw::connect(ws_port(&l));
+    let server = accept(&l);
+    raw.send(compressed_frame(MAX, &lz4_repeat(7, MAX)));
+    let (_, m) = recv(&*server);
+    assert!(m.len() == MAX as usize && m.iter().all(|b| *b == 7), "刚好 8 MiB 的收得到");
+    raw.send(compressed_frame(MAX + 1, &lz4_repeat(7, MAX + 1)));
+    let end = Instant::now() + LONG;
+    let reason = loop {
+        match server.recv_timeout(Duration::from_millis(200)) {
+            Err(e) => break e,
+            Ok(got) => assert!(got.is_none(), "超过 8 MiB 的不该交出来"),
+        }
+        assert!(Instant::now() < end, "一直没有断开");
+    };
+    assert!(matches!(reason, CloseReason::Protocol(_)), "原因应该是 Protocol，得到 {reason:?}");
+    raw.wait_disconnected(Instant::now() + LONG, "超过 8 MiB");
+}
+
 /// 发 600 KB 不可压缩数据，返回从开始发到收齐用的时间。
 fn time_600_kb(kind: Kind, server: Limits, client: Limits) -> Duration {
     const PART: usize = 10_000;

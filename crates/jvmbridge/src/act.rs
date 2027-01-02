@@ -344,9 +344,9 @@ extern "system" fn super_use_item<'a>(mut env: Env<'a>, _: Class<'a>) -> jint {
 }
 
 /// `InteractionResult.Success.heldItemTransformedTo`；`id` 是 -1 时换成空的。
-extern "system" fn transform_held<'a>(mut env: Env<'a>, _: Class<'a>, id: jint, count: jint, damage: jint, comps: jint) {
+extern "system" fn transform_held<'a>(mut env: Env<'a>, _: Class<'a>, id: jint, count: jint, damage: jint, data: jint) {
     guard(&mut env, |_| {
-        let s = whole(id, count, damage, comps)?;
+        let s = whole(id, count, damage, data)?;
         context::with(|w| {
             if let World::Use(_, u) = w {
                 u.transform_to(s);

@@ -119,10 +119,10 @@ impl Level {
         let view = p.view_distance.clamp(*VIEW.start(), *VIEW.end());
         // 仓库按圆加载，半径 n + 2；玩家的视野是圆角的方，最远的一角差不到 r + 2.83
         let mut edit = StoreEdit::new(prepared.terrain.clone(), view + 1, setup.pools.clone());
-        let mut game = Game { waits: true, ..Game::new(DVec3::new(0.5, 150.0, 0.5), GameMode::Spectator) };
+        let mut game = Game::new(DVec3::new(0.5, 150.0, 0.5), GameMode::Spectator);
+        game.waits = true;
         game.cmd.words = Arc::new(words::with_ours(setup.words.clone()));
         let session::Opened { save, seed, name, bare, host, recipe } = prepared.restore(&cfg, Place::Nobody, None, &mut edit.store, &mut game);
-        game.lv.threads = Some(sim::sweep::Threads::new(setup.pools.clone()));
         game.sim_radius = p.simulation_distance.clamp(*VIEW.start(), *VIEW.end());
         // 这两样每次开服都照配置（`DedicatedServer.initServer`、`forceDifficulty`）
         game.lv.default_mode = mode(p.gamemode);
@@ -163,7 +163,6 @@ impl Level {
         game.cmd.words = Arc::new(words::with_ours(o.setup.words.clone()));
         let session::Opened { save, seed, name, bare, recipe, .. } = prepared.restore(&cfg, o.place, o.time, &mut edit.store, &mut game);
         game.set_me(Me::new(&o.me.name, o.me.id.0));
-        game.lv.threads = Some(sim::sweep::Threads::new(o.setup.pools.clone()));
         game.sim_radius = o.sim_radius;
         game.client.view_distance = o.view;
         // 谁脚下的地形没到谁自己等着，世界照走
@@ -300,7 +299,7 @@ impl Level {
     /// 上一次存盘有没有没写成的。
     pub fn save_failed(&mut self) -> bool {
         self.save.as_mut().is_some_and(|s| {
-            s.poll(&mut self.edit.store);
+            s.poll();
             s.error
         })
     }

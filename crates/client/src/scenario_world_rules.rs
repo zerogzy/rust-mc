@@ -320,7 +320,7 @@ fn border_and_forceloads_survive_reopen() {
     let mut g = Rig::new("border-reopen");
     g.create();
     g.close();
-    let v = g.json();
+    let v = crate::save::testkit::level_json(&g.root, WORLD);
     assert!(v.get("border").is_none() && v.get("forceloads").is_none(), "是默认的时不写进存档");
     g.reopen();
     assert_eq!(g.game().lv.border, sim::border::Border::default(), "没有这一项时是默认的边界");

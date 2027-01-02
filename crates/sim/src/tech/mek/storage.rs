@@ -20,15 +20,12 @@ pub const EDIT_BOTH: i64 = 0;
 pub const EDIT_FILL: i64 = 1;
 pub const EDIT_EMPTY: i64 = 2;
 
-/// 方块拆下来带着走的东西（各机器的 sustained data + 组件 + 格子）。
+/// 方块拆下来带着走的东西（各机器的 sustained data + 组件）；格子里的在物品上（`Stack::contents`）。
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Carried {
     pub mek: Mek,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tanks: Vec<Tank>,
-    /// 格子（Level::pack 的编号，0 = 空）。
-    #[serde(default)]
-    pub pack: u32,
 }
 
 /// 物品里存的电（J）：能量板、能量立方。
@@ -277,14 +274,13 @@ impl Edits<'_> {
         mek.powered_last = false;
         let tanks = self.tech_ref(p).map(|t| t.tanks.clone()).unwrap_or_default();
         let items = self.lv.entities.get_mut(&p).map(|b| std::mem::take(&mut b.items)).unwrap_or_default();
-        let pack = self.lv.pack(items);
-        let c = Carried { mek, tanks, pack };
-        let blank = Carried { mek: Mek::default(), tanks: Vec::new(), pack: 0 };
-        let fresh = c.mek.energy == 0 && c.tanks.iter().all(|t| t.is_empty()) && c.pack == 0 && c.mek.n.iter().all(|&v| v == 0) && c.mek.rs == 0 && c.mek.cfg.iter().zip(super::TRANS).all(|(cf, t)| cf.is_none_or(|cf| cf == super::default_cfg(k, t)));
-        if fresh || c == blank {
+        let c = Carried { mek, tanks };
+        let blank = Carried { mek: Mek::default(), tanks: Vec::new() };
+        let fresh = c.mek.energy == 0 && c.tanks.iter().all(|t| t.is_empty()) && c.mek.n.iter().all(|&v| v == 0) && c.mek.rs == 0 && c.mek.cfg.iter().zip(super::TRANS).all(|(cf, t)| cf.is_none_or(|cf| cf == super::default_cfg(k, t)));
+        if items.iter().all(|s| s.is_none()) && (fresh || c == blank) {
             return Some(vec![s]);
         }
-        Some(vec![s.with_tech(ItemData::Mek(Box::new(c)))])
+        Some(vec![s.with_tech(ItemData::Mek(Box::new(c))).with_contents(items)])
     }
 
     /// 放下：把物品带着的装回去。
@@ -298,19 +294,15 @@ impl Edits<'_> {
         match item.tech() {
             Some(ItemData::Mek(c)) => {
                 let c = (**c).clone();
-                let items = (c.pack as usize).checked_sub(1).and_then(|i| self.lv.packs.get(i)).cloned();
                 let t = self.tech(p);
                 t.mek = Some(Box::new(c.mek));
                 t.tanks = c.tanks;
-                if let Some(items) = items {
-                    let n = super::slots(k);
-                    let mut items = items;
-                    items.resize(n.max(items.len()), None);
-                    self.entity(p).items = items;
-                }
             }
             Some(ItemData::Joules(j)) => self.mek(p).energy = *j,
             _ => {}
+        }
+        if !item.contents().is_empty() {
+            self.entity(p).items = item.contents_sized(super::slots(k));
         }
         // 创造能量立方：一直是满的
         if k == Kind::Cube(Tier::Creative) {
