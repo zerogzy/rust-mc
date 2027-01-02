@@ -4,7 +4,7 @@
 
 ### Requirement: 模组往包的列表里加包
 
-模组 SHALL 能在初始化时登记一个回调，照 NeoForge 26.3 `AddPackFindersEvent` 往资源包或数据包的列表里加包。回调里看得到这次列的是哪一种。能加自己 jar 里的一个目录，写明种类、显示的名字、来源、是否一直启用、放最上还是最下，编号是 `mod/<modid>:<路径>`，种类和这次列的不同时不加；也能加一个来源，每次列包都 SHALL 重新问它，它给的包可以是 jar 里的目录，也可以是现场生成的文件。写的命名空间不是装着的模组时 SHALL 启动失败。那个模组没放 jar 时 SHALL 照常启动、没有这个包、写警告。`pack.mcmeta` 没有或者读不出来的包 SHALL 不列、写警告，别的包照列。同一种里两个包编号相同时 SHALL 用后加的；和引擎自己的包编号相同时 SHALL 不列、写警告。
+模组 SHALL 能在初始化时登记一个回调，照 NeoForge 26.3 `AddPackFindersEvent` 往资源包或数据包的列表里加包。回调里看得到这次列的是哪一种。能加自己 jar 里的一个目录，写明种类、显示的名字、来源、是否一直启用、放最上还是最下，编号是 `mod/<modid>:<路径>`，种类和这次列的不同时不加；也能加一个来源，每次列包都 SHALL 重新问它，它给的包可以是 jar 里的目录，也可以是现场生成的文件。写的命名空间不是装着的模组时 SHALL 启动失败。那个模组没放 jar 时 SHALL 照常启动、没有这个包、写警告。坏包见「模组加的包坏了就报错」。同一种里两个包编号相同时 SHALL 用后加的；和引擎自己的包编号相同时 SHALL 不列、写警告。
 
 #### Scenario: jar 里的一个目录
 
@@ -36,15 +36,44 @@
 - **WHEN** 测试模组登记了 `rmc_test_p:packs/a`，但没有它的 jar，启动
 - **THEN** 启动成功，没有这个包，日志里有一条警告写着 `mod/rmc_test_p:packs/a`
 
-#### Scenario: 没有 pack.mcmeta
-
-- **WHEN** 来源给两个包：`p:bad` 里没有 `pack.mcmeta`，`p:good` 是好的
-- **THEN** 只有 `p:good`，日志里有一条警告写着 `p:bad`
-
 #### Scenario: 编号相同
 
 - **WHEN** 两个来源先后给编号都是 `p:same` 的包，里面 `data/p/function/f.mcfunction` 不同；第三个来源给编号是 `vanilla` 的包
 - **THEN** `p:same` 只有一个，里面是后一个来源的文件；`vanilla` 还是引擎自己的，日志里有一条警告写着 `vanilla`
+
+### Requirement: 模组加的包坏了就报错
+
+模组加的包没有 `pack.mcmeta`、它不是 JSON、里面没有 `pack.description` 或者 `overlays` 段写错，就是坏包。照 NeoForge 26.3，有一个坏包，这一种包 SHALL 整个列不出来，不管它是不是必选、有没有启用；报错 SHALL 写明哪个模组加的、包的编号和原因。启动时列不出来 SHALL 启动失败，客户端两种都列，专用服务器只列数据包。启动以后来源才给坏包的，打开世界 SHALL 失败并说明原因，`world.json` 不变，新建的不留下存档目录；命令见 `commands-chat`，资源包见 `resource-packs`。格式版本不兼容或者写错的 SHALL 照列。来源自己看出包坏了、没交出来的 SHALL 只是没有这个包。玩家放进 `datapacks` 目录和 `run\resourcepacks\` 的坏包 SHALL 只写警告、不列，MUST NOT 让启动和打开世界失败。
+
+#### Scenario: 启动时有坏的数据包
+
+- **WHEN** 测试模组的来源给两个能停用的数据包：`p:bad` 里没有 `pack.mcmeta`，`p:good` 是好的；启动
+- **THEN** 启动失败，报错里有 `rmc_test_p`、`p:bad` 和 `pack.mcmeta`
+
+#### Scenario: 怎样算坏
+
+- **WHEN** 依次只给一个包，`pack.mcmeta` 是：不是 JSON 的字；没有 `description` 的 `pack`；`overlays` 里没有 `entries`；版本范围不含现在的；`supported_formats` 是一个字符串
+- **THEN** 前三次列不出来，报错里都有这个包的编号；后两次照列
+
+#### Scenario: jar 里没有那个目录
+
+- **WHEN** 测试模组的 jar 里没有 `packs/none`，它把 `rmc_test_p:packs/none` 登记成数据包，启动
+- **THEN** 启动失败，报错里有 `mod/rmc_test_p:packs/none`
+
+#### Scenario: 打开世界时才坏
+
+- **WHEN** 来源启动时给好的 `p:a`，以后给的 `p:a` 里没有 `pack.mcmeta`；打开一个有的世界，再新建一个世界
+- **THEN** 两次都打不开，说明里有 `rmc_test_p` 和 `p:a`；有的那个 `world.json` 的内容不变，新建的没有留下存档目录
+
+#### Scenario: 来源自己挑掉
+
+- **WHEN** 来源做了 `p:bad` 和 `p:good`，看到 `p:bad` 读不出来就没有交出来，启动
+- **THEN** 启动成功，数据包里有 `p:good`，没有 `p:bad`
+
+#### Scenario: 玩家放的坏包
+
+- **WHEN** 测试模组加了好的 `p:good`；世界的 `datapacks` 目录里有没有 `pack.mcmeta` 的 `bad.zip` 和好的 `a`，打开这个世界
+- **THEN** 打得开，启用的里有 `file/a` 和 `p:good`，没有 `file/bad.zip`，日志里有一条警告写着 `bad.zip`
 
 ### Requirement: 一直启用的数据包在启动时读
 
