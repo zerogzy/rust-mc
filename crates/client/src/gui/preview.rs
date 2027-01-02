@@ -91,11 +91,7 @@ impl Preview {
                     V { x: q.x, y: q.y, z: q.z, u: e.uv[0], v: e.uv[1], c: [bri * e.color[0], bri * e.color[1], bri * e.color[2]] }
                 })
                 .collect();
-            let foil = match tri[0].info[2] >> 8 {
-                1 => Some((gui.glint[0].as_slice(), false)),
-                2 => Some((gui.glint[1].as_slice(), true)),
-                _ => None,
-            };
+            let foil = super::raster::foil(&gui.glint, tri);
             if tri[0].info[0] == 0 {
                 r.tri_foil(&skin_t, vs[0], vs[1], vs[2], false, foil);
             } else if tri[0].info[0] == 3 {

@@ -31,6 +31,7 @@ struct VOut {
     @location(3) light: vec2<f32>,
     @location(4) @interpolate(flat) info: vec4<u32>,
     @location(5) @interpolate(flat) foil: u32,
+    @location(6) foil_uv: vec2<f32>,
 }
 
 struct GOut {
@@ -70,6 +71,10 @@ fn vs_main(
     o.light = light;
     o.info = info;
     o.foil = info.z >> 8u;
+    o.foil_uv = uv;
+    if info.x == 0u && o.foil == 2u {
+        o.foil_uv = vec2<f32>(f32(info.y & 65535u), f32(info.y >> 16u)) / 64.0;
+    }
     o.info.z = info.z & 255u;
     return o;
 }
@@ -143,7 +148,7 @@ fn painted(v: VOut, rgb: vec3<f32>) -> vec3<f32> {
     // 物品用单张模型的坐标，成人盔甲贴在 64×64 层的上半张。
     let armor = v.foil == 2u;
     let scale = select(vec2(0.5), vec2(0.16, 0.32), armor);
-    return rgb + glint_rgb(gui_atlas, glint_uv(v.uv * scale, frame.ticks), armor);
+    return rgb + glint_rgb(gui_atlas, glint_uv(v.foil_uv * scale, frame.ticks), armor);
 }
 
 @fragment

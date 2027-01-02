@@ -150,6 +150,10 @@ fn elytra(out: &mut Vec<EntityVertex>, root: &Mat4, r: Vec3, y: f32, light: [f32
     cubes(out, &(m * left.matrix()), &c, tex, light, [1.0; 4]);
     cubes(out, &(m * right.matrix() * mirror()), &c, tex, light, [1.0; 4]);
     if let Some(s) = own {
+        // 皮肤采样不需要数组层号，借这一项保留换到大图前的模型纹素坐标。
+        for v in &mut out[start..] {
+            v.info[1] = (v.uv[0] * 64.0).round() as u32 | (((v.uv[1] * 64.0).round() as u32) << 16);
+        }
         s.apply(&mut out[start..], 32.0);
     }
 }
@@ -503,7 +507,13 @@ impl Scene<'_> {
         part(root * PartPose { x: 1.9, y: 12.0, x_rot: -one, z_rot: -one, ..Default::default() }.matrix() * mirror(), cube(40.0, 16.0, [-1.0, 0.0, -1.0], [2.0, 11.0, 2.0], 0.0));
         part(root * PartPose { y: 12.0, y_rot: -s.yaw.to_radians(), ..Default::default() }.matrix(), cube(0.0, 32.0, [-6.0, 11.0, -6.0], [12.0, 1.0, 12.0], 0.0));
         if s.gear[CHEST].clone().is_some_and(|g| g.name() == "elytra") {
+            let first = all.len();
             elytra(all, &root, Vec3::new(0.261_799_4, 0.0, -0.261_799_4), 0.0, light, None);
+            if s.gear[CHEST].as_ref().is_some_and(sim::item::Stack::has_foil) {
+                for v in &mut all[first..] {
+                    v.info[2] |= 512;
+                }
+            }
         }
         let b = crate::outfit::stand_body(root);
         let model = crate::player_model::Pose::parts_to_humanoid(b.parts);
