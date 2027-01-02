@@ -16,7 +16,7 @@ pub(crate) struct Source {
     pub dimension: world::Identifier,
     pub entity: Option<EntityId>,
     /// 函数移除执行者后，仍可用 @s 取得原来的位置和维度。
-    pub executor: Option<Rc<(world::Identifier, Entity)>>,
+    pub executor: Option<Rc<Cell<(world::Identifier, Entity)>>>,
     pub pos: DVec3,
     pub yaw: f32,
     pub pitch: f32,
@@ -77,12 +77,12 @@ impl Source {
     pub fn as_entity(&self, dim: world::Identifier, e: Entity) -> Self {
         self.with(|s| {
             s.entity = Some(e.id);
-            s.executor = Some(Rc::new((dim, e)));
+            s.executor = Some(Rc::new(Cell::new((dim, e))));
         })
     }
 
     pub fn snapshot(&self, id: EntityId) -> Option<(world::Identifier, Entity)> {
-        self.executor.as_deref().copied().filter(|(_, e)| e.id == id)
+        self.executor.as_deref().map(Cell::get).filter(|(_, e)| e.id == id)
     }
 
     pub fn with(&self, f: impl FnOnce(&mut Self)) -> Self {

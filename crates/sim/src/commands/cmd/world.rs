@@ -214,6 +214,13 @@ fn kill(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     for e in c.entities_or_self(s, a, "targets")? {
         c.beside(e, |c| {
             tally.add(Who::Shown(c.name(e)), 1);
+            // 同一函数的后续命令仍引用这个执行者，移除前更新最后的位置和朝向。
+            if let Some(last) = &s.executor
+                && last.get().1.id == e
+                && let Some(live) = crate::commands::entity::get(c.cmds, c.host, e)
+            {
+                last.set((c.host.level().dimension, live));
+            }
             match e {
                 EntityId::Player(n) => {
                     let Some(p) = c.host.body_mut(n) else { return Ok(()) };

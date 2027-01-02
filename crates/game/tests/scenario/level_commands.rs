@@ -474,6 +474,20 @@ fn selector_refused_dimension_does_not_report_partial_success() {
 }
 
 #[test]
+fn removed_executor_uses_the_position_at_removal() {
+    let packs = Datapacks::new("level-commands-moved");
+    std::fs::write(packs.0.join("level_commands/data/rmc_test/function/place.mcfunction"),
+        "data merge entity @s {Pos:[8.0d,65.0d,9.0d]}\nkill @s\nexecute at @s run setblock ~ ~ ~ stone\n").unwrap();
+    let mut rig = Rig::with_columns(&[(0, 0)]);
+    rig.game.cmd.engine = Commands::new(Some(packs.0.clone()), &rig.game.lv.hooks);
+    rig.ok("execute in rmc_test:cave run summon marker 6 64 7");
+    rig.ok("execute as @e[type=marker] run function rmc_test:place");
+    assert!(rig.in_level(cave(), |g, _| g.cmd.engine.things().is_empty()));
+    rig.blocks_are(IVec3::new(6, 64, 7), AIR, AIR);
+    rig.blocks_are(IVec3::new(8, 65, 9), AIR, STONE);
+}
+
+#[test]
 fn removed_executor_keeps_its_world_and_position_for_at() {
     let packs = Datapacks::new("level-commands-left");
     std::fs::write(packs.0.join("level_commands/data/rmc_test/function/place.mcfunction"),
