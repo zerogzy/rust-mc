@@ -52,7 +52,7 @@ pub mod client;
 pub mod commandhost;
 pub mod testfood;
 pub use testfood::{clear_tonic_calls, tonic_calls};
-pub use testmod::{COUNTER, Call, SAVES, SCRATCH, calls, clear_calls, counter, saves, scratch, toggle_also_sets};
+pub use testmod::{COUNTER, Call, SAVES, SCRATCH, calls, clear_calls, counter, saves, scratch, toggle_also_sets, toggle_set_with_limit};
 pub mod testbe;
 pub mod testfx;
 pub use testfx::{FxCall, clear_fx_calls, fx_calls};

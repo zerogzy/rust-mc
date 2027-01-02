@@ -1637,6 +1637,10 @@ impl Edits<'_> {
     /// 同 `destroy`；who = 玩家亲手挖的（掉落事件、方块被破坏事件里带上）。
     /// 掉东西时先算出列表、触发掉落事件，再按列表掉；方块改掉以后触发方块被破坏事件。
     pub(crate) fn destroy_by(&mut self, p: IVec3, id: BlockId, tool: Slot, drop: bool, who: Option<&crate::hooks::Actor>) {
+        self.destroy_with_limit(p, id, tool, drop, who, crate::behavior::UPDATE_LIMIT);
+    }
+
+    pub(crate) fn destroy_with_limit(&mut self, p: IVec3, id: BlockId, tool: Slot, drop: bool, who: Option<&crate::hooks::Actor>, limit: u32) {
         self.drop_by(p, id, tool, drop, who);
         if kind(id) != Kind::Fire {
             self.lv.events.push(Event::Broke { pos: p, id });
@@ -1644,7 +1648,7 @@ impl Edits<'_> {
         let left = self.leftover(id);
         // 26.3 `Level.destroyBlock`：固定 `setBlock(pos, 流体, 3)`，不继承外面（形状更新里去掉了 UPDATE_NEIGHBORS）的标志位
         let keep = std::mem::replace(&mut self.set_flags, crate::behavior::UPDATE_ALL);
-        self.set(p, left);
+        self.set_with_limit(p, left, limit);
         self.set_flags = keep;
         self.fire::<crate::hooks::BlockBroken>(&mut crate::hooks::BlockBroken { pos: p, state: id, actor: who });
     }

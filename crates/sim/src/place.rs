@@ -1,3 +1,5 @@
+// 移植 Horizon 833aa39ae crates/horizon-world/src/level/{update,hooks,redstone}.rs。
+// 改动：三阶段更新和阶梯线复用 Edits 的写回与预算，按 26.3 传递标志、深度和本地行为回调。
 //! 方块怎么放、邻居变了怎么跟着变、什么情况下站不住，以及空手右键（开门、拉杆……）。
 //!
 //! 全部照原版 26.3：BlockItem.place / BlockPlaceContext、各方块类的 getStateForPlacement、canBeReplaced、
@@ -568,6 +570,11 @@ impl<'a> Edits<'a> {
 
     /// 改一格，然后让六个邻居跟着变（Level.setBlock → updateNeighbourShapes）。
     pub fn set(&mut self, p: IVec3, id: BlockId) {
+        self.set_with_limit(p, id, crate::behavior::UPDATE_LIMIT);
+    }
+
+    pub(crate) fn set_with_limit(&mut self, p: IVec3, id: BlockId, limit: u32) {
+        use crate::behavior::{UPDATE_KNOWN_SHAPE, UPDATE_NEIGHBORS, UPDATE_SUPPRESS_DROPS};
         if !self.height.contains(p.y) {
             return;
         }
@@ -580,44 +587,86 @@ impl<'a> Edits<'a> {
             return;
         }
         let stays = self.changed(p, was, id);
-        // 26.3 `Level.setBlock`：通知邻居之前这一格已经不是刚写进去的状态（被模组方块的 onPlace 等改掉）就不做形状更新；
-        // 是的话照样做，邻居收到的是原来要写的状态，之后邻居在通知里改了这一格也一样（`updateNeighbourShapes(pos, newState)`）。
-        // 只在有模组方块参与时这样做，原版和老模块的连带改动照旧（看这一格现在是什么）。
-        // 没装模组方块时（`behavior::any()` 为假）不会有 `Kind::Mod`，先看它，省得每次写都查两次类
-        let modded = crate::behavior::any() && [was, id].iter().any(|&s| crate::level::kind(s) == crate::level::Kind::Mod || crate::behavior::overridden(s, u32::MAX));
-        if modded && !stays {
+        if self.set_flags & UPDATE_KNOWN_SHAPE != 0 || limit == 0 {
             return;
         }
-        self.shapes(p, modded.then_some(id));
+        // 26.3 `Level.setBlock`：通知邻居之前这一格已经不是刚写进去的状态（被模组方块的 onPlace 等改掉）就不做形状更新；
+        // 是的话照样做，邻居收到的是原来要写的状态，之后邻居在通知里改了这一格也一样（`updateNeighbourShapes(pos, newState)`）。
+        if !stays {
+            return;
+        }
+        let flags = self.set_flags & !(UPDATE_NEIGHBORS | UPDATE_SUPPRESS_DROPS);
+        self.indirect_shapes(p, was, flags, limit - 1);
+        self.direct_shapes(p, Some(id), flags, limit - 1);
+        self.indirect_shapes(p, id, flags, limit - 1);
+    }
+
+    fn indirect_shapes(&mut self, p: IVec3, id: BlockId, flags: u32, limit: u32) {
+        use crate::behavior::{self, BlockCtx};
+        use crate::level::{Kind, kind};
+        let k = kind(id);
+        if behavior::any() && (k == Kind::Mod || behavior::overridden(id, behavior::over::INDIRECT_SHAPES)) {
+            if let Some(b) = behavior::of_state(id) {
+                b.update_indirect_neighbor_shapes(&mut BlockCtx { e: self }, id, p, flags, limit);
+            }
+        } else if k == Kind::Wire {
+            // RedStoneWireBlock.updateIndirectNeighbourShapes：同层没有线时才沿台阶找线。
+            for d in HORIZONTAL {
+                let side = p + vec(d);
+                if reg().is(id, DIR_NAMES[d], "none") || kind(self.get(side)) == Kind::Wire {
+                    continue;
+                }
+                for vertical in [DOWN, UP] {
+                    let n = side + vec(vertical);
+                    let old = self.get(n);
+                    if kind(old) == Kind::Wire {
+                        self.shape_at(n, old, opposite(d), self.get(p + vec(vertical)), flags, limit);
+                    }
+                }
+            }
+        }
     }
 
     /// 让六个邻居按 `p` 这一格重算形状（updateNeighbourShapes）。`id`：当成这个状态；None = 看这一格当时是什么。
     pub(crate) fn shapes(&mut self, p: IVec3, id: Option<BlockId>) {
+        self.direct_shapes(p, id, crate::behavior::UPDATE_CLIENTS, crate::behavior::UPDATE_LIMIT);
+    }
+
+    fn direct_shapes(&mut self, p: IVec3, id: Option<BlockId>, flags: u32, limit: u32) {
         for d in UPDATE_ORDER {
             if self.budget == 0 {
                 return;
             }
-            self.budget -= 1;
             let n = p + vec(d);
             let old = self.get(n);
-            if old == AIR {
-                continue;
+            self.shape_at(n, old, opposite(d), id.unwrap_or_else(|| self.get(p)), flags, limit);
+        }
+    }
+
+    /// NeighborUpdater.executeShapeUpdate 和 Block.updateOrDestroy。
+    fn shape_at(&mut self, n: IVec3, old: BlockId, dir: usize, neighbor: BlockId, flags: u32, limit: u32) {
+        if self.budget == 0 {
+            return;
+        }
+        self.budget -= 1;
+        if old == AIR || flags & crate::behavior::UPDATE_SKIP_SHAPE_UPDATE_ON_WIRE != 0 && crate::level::kind(old) == crate::level::Kind::Wire {
+            return;
+        }
+        let new = self.update_shape(old, n, dir, neighbor);
+        self.observe(n, old, dir);
+        if new == old {
+            return;
+        }
+        if new == AIR {
+            if self.lv.client_side {
+                return;
             }
-            let now = id.unwrap_or_else(|| self.get(p));
-            let new = self.update_shape(old, n, opposite(d), now);
-            self.observe(n, old, opposite(d));
-            if new != old {
-                if new == AIR {
-                    let quiet = self.quiet == Some(reg().state(old).block);
-                    self.destroy(n, old, None, !quiet);
-                } else {
-                    // 26.3 updateOrDestroy：形状更新引起的改动不通知邻居（标志位去掉 UPDATE_NEIGHBORS）
-                    let keep = self.set_flags;
-                    self.set_flags &= !crate::behavior::UPDATE_NEIGHBORS;
-                    self.set(n, new);
-                    self.set_flags = keep;
-                }
-            }
+            let quiet = self.quiet == Some(reg().state(old).block);
+            self.destroy_with_limit(n, old, None, !quiet, None, limit);
+        } else {
+            let keep = std::mem::replace(&mut self.set_flags, flags);
+            self.set_with_limit(n, new, limit);
+            self.set_flags = keep;
         }
     }
 
@@ -1999,6 +2048,19 @@ mod tests {
             self.edit(|e| e.set(IVec3::from(p), AIR));
             self.1.events.iter().filter(|e| matches!(e, crate::level::Event::Broke { .. })).count()
         }
+    }
+
+    #[test]
+    fn shape_destruction_keeps_remaining_limit() {
+        let mut sim = Sim::new();
+        let base = IVec3::new(0, 10, 0);
+        let torch = reg().default_of("torch").unwrap();
+        sim.0.insert(base, world::STONE);
+        sim.0.insert(base + IVec3::Y, torch);
+        sim.0.insert(base + IVec3::Y * 2, torch);
+        sim.edit(|e| e.set_with_limit(base, AIR, 1));
+        assert_eq!(sim.get(base + IVec3::Y), AIR);
+        assert_eq!(sim.get(base + IVec3::Y * 2), torch);
     }
 
     #[test]

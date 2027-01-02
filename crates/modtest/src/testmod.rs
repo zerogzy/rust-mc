@@ -21,6 +21,7 @@ pub enum Call {
     SetPlacedBy { block: &'static str, pos: IVec3, state: BlockId },
     /// `dir`：邻居在哪边（`sim::place` 的方向编号），`neighbor`：邻居的新状态。
     UpdateShape { block: &'static str, pos: IVec3, dir: usize, neighbor: BlockId },
+    IndirectShape { pos: IVec3, state: BlockId, current: BlockId, flags: u32, limit: u32 },
     NeighborChanged { block: &'static str, pos: IVec3, from: IVec3 },
     OnPlace { block: &'static str, pos: IVec3, old: BlockId },
     AffectNeighborsAfterRemoval { block: &'static str, pos: IVec3 },
@@ -31,7 +32,7 @@ pub enum Call {
 
 thread_local! {
     static CALLS: RefCell<Vec<Call>> = const { RefCell::new(Vec::new()) };
-    static TOGGLE_ALSO: Cell<Option<(IVec3, BlockId)>> = const { Cell::new(None) };
+    static TOGGLE_ALSO: Cell<Option<(IVec3, BlockId, u32, u32)>> = const { Cell::new(None) };
 }
 
 fn log(c: Call) {
@@ -51,6 +52,11 @@ pub fn clear_calls() {
 /// 本线程里 `toggle` 的 `use_without_item` 除了把 `on` 取反，还把 `at` 那一格换成 `state`（规格「改的方块邻居收到更新」）；
 /// None = 不换（默认）。
 pub fn toggle_also_sets(at: Option<(IVec3, BlockId)>) {
+    toggle_set_with_limit(at.map(|(p, s)| (p, s, sim::behavior::UPDATE_ALL, 512)));
+}
+
+/// 额外写入的位置、状态、更新标志和形状更新深度。
+pub fn toggle_set_with_limit(at: Option<(IVec3, BlockId, u32, u32)>) {
     TOGGLE_ALSO.with(|t| t.set(at));
 }
 
@@ -76,8 +82,8 @@ impl BlockBehaviour for Toggle {
         log(Call::UseWithoutItem { block: "toggle", pos });
         c.set(pos, flip(state, "on"));
         c.sound(pos, Identifier::parse("minecraft:block.wooden_door.open").unwrap(), 1.0, 1.0);
-        if let Some((p, s)) = TOGGLE_ALSO.with(|t| t.get()) {
-            c.set(p, s);
+        if let Some((p, s, flags, limit)) = TOGGLE_ALSO.with(|t| t.get()) {
+            c.set_block_with_limit(p, s, flags, limit);
         }
         InteractionResult::Success
     }
@@ -135,6 +141,9 @@ impl BlockBehaviour for Picky {
 struct Watcher;
 
 impl BlockBehaviour for Watcher {
+    fn update_indirect_neighbor_shapes(&self, c: &mut BlockCtx, state: BlockId, pos: IVec3, flags: u32, limit: u32) {
+        log(Call::IndirectShape { pos, state, current: c.get(pos), flags, limit });
+    }
     fn update_shape(&self, _c: &BlockView, state: BlockId, pos: IVec3, dir: usize, neighbor: BlockId) -> BlockId {
         log(Call::UpdateShape { block: "watcher", pos, dir, neighbor });
         if dir == UP { reg().with_bool(state, "covered", neighbor != AIR) } else { state }

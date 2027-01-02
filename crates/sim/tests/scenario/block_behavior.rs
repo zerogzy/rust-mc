@@ -16,7 +16,7 @@
 //! - 期望值一律来自规格。
 
 use glam::{DVec3, IVec3};
-use modtest::{Call, Game, RulesDir, block, calls, clear_calls, stack, toggle_also_sets};
+use modtest::{Call, Game, RulesDir, block, calls, clear_calls, stack, toggle_also_sets, toggle_set_with_limit};
 use sim::hooks::{BreakBlock, Cmd, ModDef, PlaceBlock, Prio, Registrar, UseItemOn};
 use sim::level::View;
 use sim::place::{UP, W};
@@ -370,6 +370,127 @@ fn 播放声音() {
     let got: Vec<DVec3> = g.sounds().into_iter().filter(|(n, _)| n == name).map(|(_, p)| p).collect();
     assert_eq!(got.len(), 1, "应有一条 {name}：{:?}", g.sounds());
     assert!((got[0] - DVec3::new(0.5, 64.5, 0.5)).length() < 1e-9, "{name} 的位置应是 (0.5,64.5,0.5)，实际是 {:?}", got[0]);
+}
+
+// ---------------- 换态触发间接形状更新 ----------------
+
+/// 右键 (0,64,0) 的 toggle，驱动远处的写入，只留下这次交互的调用记录。
+fn set_with_shape_limit(g: &mut Game, pos: IVec3, state: BlockId, flags: u32, limit: u32) {
+    let _reset = ResetToggleAlso;
+    toggle_off_at_p0(g);
+    clear_calls();
+    toggle_set_with_limit(Some((pos, state, flags, limit)));
+    g.right_click(P0, UP, top(P0));
+    assert_eq!(g.world.block(pos), state, "标志 {flags}、深度 {limit} 的写入应生效");
+}
+
+// block-behavior / 换态触发间接形状更新 / 同种方块换态
+#[test]
+fn 同种方块换态() {
+    let (mut g, _r) = game(&[]);
+    let pos = IVec3::new(8, 64, 0);
+    let east = pos + IVec3::X;
+    let old = with_bool("rmc_test_a:watcher", "covered", false);
+    let new = with_bool("rmc_test_a:watcher", "covered", true);
+    g.world.set(pos, old);
+    g.world.set(east, old);
+
+    set_with_shape_limit(&mut g, pos, new, 35, 512);
+
+    let shapes: Vec<_> = calls()
+        .into_iter()
+        .filter(|c| matches!(c, Call::IndirectShape { .. } | Call::UpdateShape { block: "watcher", .. }))
+        .collect();
+    assert_eq!(
+        shapes,
+        vec![
+            Call::IndirectShape { pos, state: old, current: new, flags: 2, limit: 511 },
+            Call::UpdateShape { block: "watcher", pos: east, dir: W, neighbor: new },
+            Call::IndirectShape { pos, state: new, current: new, flags: 2, limit: 511 },
+        ],
+        "应依次发起旧态间接、新态直接、新态间接更新"
+    );
+}
+
+// block-behavior / 换态触发间接形状更新 / 深度和已知形状
+#[test]
+fn 深度和已知形状() {
+    let watcher = IVec3::new(8, 64, 0);
+    let above = watcher + IVec3::Y;
+    // 侧面的 watcher 只会看到下方 watcher 的换态，不与新放的石头相邻。
+    let side = watcher + IVec3::X;
+    let replace = watcher + IVec3::Z * 4;
+
+    for (flags, limit, updates_shapes) in [(2, 1, true), (2, 0, false), (18, 512, false)] {
+        let (mut g, _r) = game(&[]);
+        let uncovered = with_bool("rmc_test_a:watcher", "covered", false);
+        g.world.set(watcher, uncovered);
+        g.world.set(side, uncovered);
+        g.world.set(replace, uncovered);
+        assert_eq!(g.world.block(above), AIR, "前提：观察方块上方是空气");
+
+        set_with_shape_limit(&mut g, above, STONE, flags, limit);
+
+        assert_eq!(
+            prop(&g, watcher, "rmc_test_a:watcher", "covered"),
+            updates_shapes,
+            "标志 {flags}、深度 {limit} 应决定下方 watcher 是否换态"
+        );
+        let shapes: Vec<_> = calls()
+            .into_iter()
+            .filter(|c| matches!(c, Call::IndirectShape { .. } | Call::UpdateShape { block: "watcher", .. }))
+            .collect();
+        let expected = if updates_shapes {
+            vec![Call::UpdateShape { block: "watcher", pos: watcher, dir: UP, neighbor: STONE }]
+        } else {
+            vec![]
+        };
+        assert_eq!(shapes, expected, "标志 {flags}、深度 {limit} 时，下方 watcher 不应再发起形状更新");
+
+        set_with_shape_limit(&mut g, replace, STONE, flags, limit);
+
+        let indirect: Vec<_> = calls().into_iter().filter(|c| matches!(c, Call::IndirectShape { .. })).collect();
+        let expected = if updates_shapes {
+            vec![Call::IndirectShape { pos: replace, state: uncovered, current: STONE, flags: 2, limit: 0 }]
+        } else {
+            vec![]
+        };
+        assert_eq!(indirect, expected, "标志 {flags}、深度 {limit} 时，只有深度 1 的写入应发起旧态间接更新");
+    }
+}
+
+// block-behavior / 换态触发间接形状更新 / 阶梯红石线
+#[test]
+fn 阶梯红石线() {
+    let lower = IVec3::new(8, 64, 0);
+    let step = lower + IVec3::X;
+    let upper = step + IVec3::Y;
+    let floor = lower - IVec3::Y;
+
+    for (flags, keeps_up) in [(2, false), (2 | 128, true)] {
+        let (mut g, _r) = game(&[]);
+        let lower_wire = state("minecraft:redstone_wire[east=up,north=none,power=0,south=none,west=side]");
+        let upper_wire = state("minecraft:redstone_wire[east=side,north=none,power=0,south=none,west=side]");
+        g.world.set(floor, STONE);
+        g.world.set(step, STONE);
+        g.world.set(lower, lower_wire);
+        g.world.set(upper, upper_wire);
+        assert_eq!(g.world.block(lower), lower_wire, "前提：下层线向东向上连接");
+        assert_eq!(g.world.block(upper), upper_wire, "前提：上层线向西连接");
+
+        set_with_shape_limit(&mut g, upper, AIR, flags, 512);
+
+        assert_eq!(g.world.block(floor), STONE, "应保留下层线的支撑");
+        assert_eq!(g.world.block(step), STONE, "应保留上层线的支撑");
+        let got = g.world.block(lower);
+        assert_eq!(reg().block(got).name, reg().block(lower_wire).name, "应保留下层线");
+        assert_eq!(
+            reg().get(got, "east") == Some("up"),
+            keeps_up,
+            "标志 {flags} 时下层线的 east 是否为 up，实际是 {}",
+            full(got)
+        );
+    }
 }
 
 // ---------------- 随机刻 ----------------

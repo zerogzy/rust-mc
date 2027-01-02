@@ -1,3 +1,5 @@
+// 移植 Horizon 833aa39ae crates/horizon-world/src/level/hooks.rs 的间接形状入口。
+// 改动：用本地 BlockCtx、状态编号和无符号标志，开放给方块行为。
 //! 模组方块的行为（openspec 变更 mod-registry，design.md D6）。
 //!
 //! 照 26.3 `BlockBehaviour` / `Block` 的同名方法（snake_case），默认返回值也照它。模组注册方块时给一个实现了
@@ -28,6 +30,9 @@ pub const UPDATE_IMMEDIATE: u32 = 8;
 pub const UPDATE_KNOWN_SHAPE: u32 = 16;
 pub const UPDATE_SUPPRESS_DROPS: u32 = 32;
 pub const UPDATE_MOVE_BY_PISTON: u32 = 64;
+pub const UPDATE_SKIP_SHAPE_UPDATE_ON_WIRE: u32 = 128;
+/// 26.3 Block.UPDATE_LIMIT，独立于连锁通知的总数上限。
+pub const UPDATE_LIMIT: u32 = 512;
 /// 不调新方块的 `on_place`。
 pub const UPDATE_SKIP_ON_PLACE: u32 = 512;
 /// `setBlockAndUpdate`：1 | 2。
@@ -163,6 +168,7 @@ pub mod over {
     /// `getSignal`、`getDirectSignal` 里任何一个；只对 `is_signal_source` 为真的状态问。
     pub const SIGNAL: u32 = 8192;
     pub const EXP_DROP: u32 = 16384;
+    pub const INDIRECT_SHAPES: u32 = 32768;
 }
 
 /// 门、活板门、栅栏门的开关（26.3 `BlockSetType`、`WoodType` 里用到的）。声音名不写 `minecraft:`。
@@ -304,16 +310,16 @@ impl<'a> BlockCtx<'_, 'a> {
     /// 26.3 `Level.setBlock(pos, state, flags)`：标志位见本模块的 `UPDATE_*`。有 `UPDATE_NEIGHBORS` 时邻居收到
     /// 邻居变化；没有 `UPDATE_KNOWN_SHAPE` 时邻居收到形状更新。改了返回 true（原来就是这个状态返回 false）。
     pub fn set_block(&mut self, p: IVec3, state: BlockId, flags: u32) -> bool {
+        self.set_block_with_limit(p, state, flags, UPDATE_LIMIT)
+    }
+
+    /// 指定形状更新剩余深度的 setBlock。
+    pub fn set_block_with_limit(&mut self, p: IVec3, state: BlockId, flags: u32, limit: u32) -> bool {
         if self.e.get(p) == state || !self.e.height.contains(p.y) {
             return false;
         }
         let keep = std::mem::replace(&mut self.e.set_flags, flags);
-        if flags & UPDATE_KNOWN_SHAPE != 0 {
-            let was = self.e.get(p);
-            self.e.changed(p, was, state);
-        } else {
-            self.e.set(p, state);
-        }
+        self.e.set_with_limit(p, state, limit);
         self.e.set_flags = keep;
         true
     }
@@ -619,6 +625,9 @@ pub trait BlockBehaviour: Send + Sync + 'static {
         let _ = (c, state, pos);
         true
     }
+    /// 旧态在直接形状更新之前、新态在其后收到；世界里已写入新态。
+    fn update_indirect_neighbor_shapes(&self, _c: &mut BlockCtx, _state: BlockId, _pos: IVec3, _flags: u32, _limit: u32) {}
+
     /// 邻居变了，这一格变成什么（`updateShape`）：`dir` 是邻居在哪边，`neighbor` 是邻居的新状态。返回空气就拆掉。
     fn update_shape(&self, c: &BlockView, state: BlockId, pos: IVec3, dir: usize, neighbor: BlockId) -> BlockId {
         let _ = (c, pos, dir, neighbor);
