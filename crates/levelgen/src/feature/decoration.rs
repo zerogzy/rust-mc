@@ -74,7 +74,7 @@ pub fn sort_features(sources: &[&[Vec<String>]]) -> Result<Vec<Vec<String>>, Err
 }
 
 /// 只放在地下（或者归洞穴）的放置配置，这一版不做；`ore_` 开头的矿脉也算。
-const UNDERGROUND: [&str; 28] = [
+const UNDERGROUND: [&str; 27] = [
     "lake_lava_surface",
     "lake_lava_underground",
     "rooted_sulfur_spring",
@@ -96,7 +96,6 @@ const UNDERGROUND: [&str; 28] = [
     "spore_blossom",
     "dripstone_cluster",
     "pointed_dripstone",
-    "sculk_patch_deep_dark",
     "sculk_vein",
     "sulfur_spike",
     "sulfur_spike_cluster",

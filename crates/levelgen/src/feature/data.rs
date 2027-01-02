@@ -66,8 +66,10 @@ known_tags! {
     support_override_snow_layer supports_cocoa snow
     supports_small_dripleaf supports_big_dripleaf supports_wither_rose supports_crimson_roots supports_warped_roots supports_crimson_fungus
     supports_warped_fungus supports_nether_sprouts soul_fire_base_blocks
+    fences wooden_fences shulker_boxes
     blocks_motion_in_heightmap blocks_motion_in_heightmap_no_leaves
     leaves logs replaceable_by_trees replaceable_by_mushrooms prevents_nearby_leaf_decay
+    sculk_replaceable sculk_replaceable_world_gen sculk_growth_inhibitors fire
 }
 
 /// 群系里和装饰有关的数据。
