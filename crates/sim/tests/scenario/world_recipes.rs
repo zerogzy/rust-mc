@@ -149,6 +149,23 @@ fn vanilla_priority_and_disable() {
     assert_eq!(game.ok("recipe give @s minecraft:clock"), 1);
 }
 
+// world-recipes / 世界选用的配方 / 包顺序和重载（原版标签按包位置追加）
+#[test]
+fn vanilla_tag_priority() {
+    let mut game = CommandGame::new();
+    game.write_pack("rmc-test-tags", "data/minecraft/tags/item/planks.json",
+        r#"{"replace":true,"values":["minecraft:gravel"]}"#);
+    let planks = [ingredient("oak_planks"), ingredient("oak_planks")];
+    let gravel = [ingredient("gravel"), ingredient("gravel")];
+    game.reload();
+    assert_craft(&game, &planks, 1, None);
+    assert_craft(&game, &gravel, 1, Some(("stick", 4)));
+    game.ok(r#"datapack disable "file/rmc-test-tags""#);
+    game.ok(r#"datapack enable "file/rmc-test-tags" first"#);
+    assert_craft(&game, &planks, 1, Some(("stick", 4)));
+    assert_craft(&game, &gravel, 1, Some(("stick", 4)));
+}
+
 // world-recipes / 世界选用的配方 / 精确覆盖（手写补项和炉种）
 #[test]
 fn supplemental_ids_and_station_tags() {
