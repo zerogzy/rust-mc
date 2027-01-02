@@ -20,7 +20,7 @@ pub use sim::hooks::{
     Actor, AnyKey, AttachData, AttachKey, AttachmentSyncHandler, AttachmentType, Attachments, Holder, Shared, Sources, SyncHolder, SyncPlayer, BlockBroken, BlockDrops, BlockKey, BreakBlock, Built, Cancel, Cmd, Ctx, Env, Event, Hooks, ItemKey, LeftClickBlock, LevelLoad, LevelSave, LevelUnload, MAX_DEPTH, MobDrops, MobSpawn, ModDef, PlaceBlock, PlayerTick, Prio, Registrar, UseItem, UseItemOn, Who, Why, World,
     BlockSource, DispenseFn, OnPlaceFn, build, build_all,
 };
-pub use sim::behavior::{BlockBehaviour, SignStyle, BlockCtx, Spring, BlockView, Box6, Hit, FluidState, InteractionResult, PlaceCtx, Player, Shapes, StateView, UPDATE_ALL, UPDATE_CLIENTS, UPDATE_IMMEDIATE, UPDATE_INVISIBLE, UPDATE_KNOWN_SHAPE, UPDATE_MOVE_BY_PISTON, UPDATE_NEIGHBORS, UPDATE_SKIP_ON_PLACE, UPDATE_SUPPRESS_DROPS};
+pub use sim::behavior::{BlockBehaviour, SignStyle, BlockCtx, Spring, BlockView, Box6, Hit, FluidState, InteractionResult, PlaceCtx, Player, Shapes, StateView, UPDATE_ALL, UPDATE_CLIENTS, UPDATE_IMMEDIATE, UPDATE_INVISIBLE, UPDATE_KNOWN_SHAPE, UPDATE_LIMIT, UPDATE_MOVE_BY_PISTON, UPDATE_NEIGHBORS, UPDATE_SKIP_ON_PLACE, UPDATE_SKIP_SHAPE_UPDATE_ON_WIRE, UPDATE_SUPPRESS_DROPS};
 pub use world::Identifier;
 /// 主世界的维度（`Level.OVERWORLD`），和各个上下文的 `dimension()` 比。
 pub use world::dimension::overworld;
