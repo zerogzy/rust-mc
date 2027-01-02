@@ -119,7 +119,7 @@ fn vanilla_cooking(r: &mut Rules) {
             let inputs = n.strip_prefix('#').map_or(single.as_slice(), |t| r.tags.get(t).map_or(&[], Vec::as_slice));
             for &i in inputs {
                 if r.smelt.get(&i).is_some_and(|&(o, _)| Some(o) == reg().item(out)) {
-                    r.cooked.entry((station, i)).or_insert(id);
+                    r.cooked.entry((station, i)).or_insert_with(|| id.clone());
                 }
             }
         }

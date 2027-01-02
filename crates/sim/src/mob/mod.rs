@@ -1902,7 +1902,10 @@ impl Mobs {
             // 拿出来单独算，原处留个“死的”空壳，别的照样能查
             // 这一刻里它可能咬死另一只。空壳也要认得狼的主人，攻击者的经验附魔保留到这一步结束。
             let mut shell = Mob { id: m.id, death: 1, pos: m.pos, kind: m.kind, owner: m.owner, flags: m.flags & flag::TAME, ..Mob::default() };
-            if let Some(gear) = m.equipped().filter(|g| g.iter().flatten().any(|s| !s.comps.is_empty())) {
+            if let Some(gear) = m
+                .equipped()
+                .filter(|g| g.iter().flatten().any(|s| !s.comps().is_empty()))
+            {
                 shell.ext.get_or_insert_with(Default::default).gear.clone_from(gear);
             }
             let mut m = std::mem::replace(m, shell);

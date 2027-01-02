@@ -92,7 +92,7 @@ impl Extra {
                 for &i in &from {
                     // cook_in 优先用旧表。旧模块没登记配方名时不能借用 jar 的经验。
                     if r.smelt_in(station, i).is_none() {
-                        r.cooked.entry((station, i)).or_insert(id);
+                        r.cooked.entry((station, i)).or_insert_with(|| id.clone());
                     }
                 }
                 r.book.push(Recipe { w: 0, h: 0, key: vec![from], out, cook: time, page, group, station: Some(station) });
