@@ -14,7 +14,7 @@ pub fn typed_name(name: &str) -> Option<String> {
 /// 铁砧：修、改名，或者一起（AnvilMenu.createResult；没有经验，所以不花钱）。typed 空着 = 去掉名字。
 pub fn forge(a: Slot, b: Slot, typed: &str, plain: &str) -> (Slot, u8) {
     let Some(s) = a else { return (None, 0) };
-    let typed = if s.title.is_empty() && typed == plain { "" } else { typed };
+    let typed = if s.title().is_empty() && typed == plain { "" } else { typed };
     let title = if typed.trim().is_empty() { Name::default() } else { Name::new(typed) };
     let (fixed, n) = match &b {
         None => (s.clone(), 0),
@@ -24,7 +24,7 @@ pub fn forge(a: Slot, b: Slot, typed: &str, plain: &str) -> (Slot, u8) {
             _ => return (None, 0),
         },
     };
-    let out = Stack { title, ..fixed };
+    let out = fixed.with_title(title);
     ((out != s).then_some(out), n)
 }
 

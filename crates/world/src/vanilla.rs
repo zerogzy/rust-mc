@@ -209,9 +209,13 @@ fn open_sections(col: &mut Column, which: u128) {
 
 /// 设置要是主世界的噪声设置，维度类型的高度要和它一样。
 pub(crate) fn factory(c: &GeneratorContext, r: &Registry) -> Result<Box<dyn ChunkGenerator>, String> {
-    let name = c.settings["settings"].as_str().unwrap_or(SETTINGS);
-    if name != SETTINGS {
-        return Err(format!("现在只有主世界的地形设置 {SETTINGS}，没有 {name}"));
+    // 没写的当主世界的；写了别的（包括直接写在里面的）不能悄悄换成主世界的
+    let named = |v: &serde_json::Value, want| v.as_str().and_then(|s| crate::Identifier::parse(s).ok()).is_some_and(|id| id.as_str() == want);
+    if let Some(s) = c.settings.get("settings").filter(|s| !named(s, SETTINGS)) {
+        return Err(format!("现在只有主世界的地形设置 {SETTINGS}，没有 {s}"));
+    }
+    if let Some(s) = c.settings.get("biome_source").filter(|s| !named(&s["type"], "minecraft:multi_noise") || !named(&s["preset"], "minecraft:overworld")) {
+        return Err(format!("现在只有主世界的生物群系来源，没有 {s}"));
     }
     let jar = c.jar.ok_or("没找到原版 26.3 的官方 jar，原版地形的数据要从那里读")?;
     let mut g = NoiseBasedChunkGenerator::new(jar, c.seed, c.dimension.height, c.biome_tags)?;
@@ -569,6 +573,10 @@ impl ChunkGenerator for NoiseBasedChunkGenerator {
 
     fn structure_starts(&self, cx: i32, cz: i32) -> Vec<Arc<structure::StructureStart>> {
         self.structures.as_ref().map(|s| s.starts_at(self, cx, cz)).unwrap_or_default()
+    }
+
+    fn structure_ids(&self, cx: i32, cz: i32) -> Vec<Arc<str>> {
+        self.structures.as_ref().map(|s| s.ids_at(self, cx, cz)).unwrap_or_default()
     }
 
     fn structure_data(&self) -> Option<&structure::StructureData> {

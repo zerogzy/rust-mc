@@ -608,7 +608,7 @@ impl Gui {
 
     /// 每游戏刻（Hud.tick 的物品名计时）。
     pub fn tick(&mut self, held: Option<Stack>) {
-        let id = held.map(|s| (s.id, s.title));
+        let id = held.map(|s| (s.id, s.title().clone()));
         match id {
             None => self.tool_timer = 0,
             Some(_) if id != self.last_tool => self.tool_timer = (40.0 * self.look.display_time) as i32,
@@ -650,7 +650,7 @@ impl Gui {
         let r = held_by(own_using(&s), || if s.broken() {
             self.icons.item_as(s.id, 1 + world::visual::BROKEN_ELYTRA as u32, self.scale, &mut self.atlas)
         } else if s.name() == "coresample" {
-            self.icons.tagged(s.id, s.tag, self.scale, &mut self.atlas)
+            self.icons.by_data(&s, self.scale, &mut self.atlas)
         } else if let Some(a) = oily(s.clone()) {
             self.icons.item_as(s.id, 1 + a as u32, self.scale, &mut self.atlas)
         } else if let Some(m) = crate::blockitem::special_of(&s) {
@@ -829,7 +829,7 @@ impl Gui {
                 let y = h - 59.0 + if creative { 14.0 } else { 0.0 };
                 let color = (alpha << 24) | (self.name_color(&s) & 0xFF_FFFF);
                 self.backdrop(cv, x, y, w, alpha);
-                self.font.draw_as(cv, &mut self.atlas, &name, x, y, color, true, !s.title.is_empty());
+                self.font.draw_as(cv, &mut self.atlas, &name, x, y, color, true, !s.title().is_empty());
             }
         }
     }
@@ -875,14 +875,12 @@ fn own_using(s: &Stack) -> Option<u32> {
     (v >> 32 == s.id as u64).then(|| (v as u32).checked_sub(1)).flatten()
 }
 
-/// Level.packs 的镜像（只增不改）：提示框看袋子里装了啥用。
-pub static PACKS: std::sync::RwLock<Vec<Vec<crate::inventory::Slot>>> = std::sync::RwLock::new(Vec::new());
 
-/// 看 tag 换模型的物品。
+/// 看带的数据换模型的物品。
 pub fn oily(s: Stack) -> Option<usize> {
     match s.name() {
         // 通用机械：编过的合成公式
-        "crafting_formula" if s.tag != 0 => world::tech::model_alt("mek/item/crafting_formula_encoded"),
+        "crafting_formula" if !s.no_content() => world::tech::model_alt("mek/item/crafting_formula_encoded"),
         _ => None,
     }
 }

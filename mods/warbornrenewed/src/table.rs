@@ -1,5 +1,5 @@
 //! 护甲表和材料表：照 setup/WarbornArmorSets.java、registry/ModArmorMaterials.java 抄
-//! （PIECES 由 tools\WarBorn导出\生成表.py 从 护甲表.json 写出来）。
+//! （PIECES 由 mods\warbornrenewed\tools\生成表.py 从 护甲表.json 写出来）。
 
 /// 材料（ModArmorMaterials）：名字、护甲值（脚、腿、胸、头）、韧性、击退抗性、穿上的声音。
 pub struct Mat {

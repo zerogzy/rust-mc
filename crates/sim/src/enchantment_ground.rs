@@ -63,7 +63,7 @@ impl Ground {
         let changed: [bool; 6] = std::array::from_fn(|k| gear[k] != self.gear[k]);
         // 换下来的、改过的那件，先把开着的关掉
         let mut out: Vec<Did> = self.on.extract_if(.., |a| changed[a.key.0]).flat_map(|a| a.added).map(|(a, id)| Did::Remove(a, id)).collect();
-        self.gear = *gear;
+        self.gear = gear.clone();
         if !alive {
             return out;
         }

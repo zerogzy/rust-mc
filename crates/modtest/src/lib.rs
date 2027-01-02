@@ -435,8 +435,8 @@ impl Game {
             let env = self.env();
             // 像 client：这一刻的规则和难度先抄给生物（commands-rules D1）
             self.lv.brief_mobs(&mut self.mobs);
-            let [feet, legs, chest, head] = self.armor;
-            self.mobs.gear = [(sim::mob::PLAYER, [self.held, self.offhand, feet, legs, chest, head])].into();
+            let [feet, legs, chest, head] = self.armor.clone();
+            self.mobs.gear = [(sim::mob::PLAYER, [self.held.clone(), self.offhand.clone(), feet, legs, chest, head])].into();
             // 像 client：处理器交出的生物拿走、放回在生物更新之前（mod-interaction-events D11）
             self.mobs.run_level_cmds(&mut self.lv);
             self.mobs.run_effect_cmds(&self.world, &env, &mut self.lv);

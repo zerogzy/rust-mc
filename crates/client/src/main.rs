@@ -38,6 +38,7 @@ mod beside;
 mod beside_play;
 mod script_play;
 mod herd_view;
+mod orbs_view;
 mod camera;
 mod far;
 mod cloth;
@@ -295,6 +296,8 @@ mod scenario_mod_input;
 mod scenario_entity_sync;
 #[cfg(test)]
 mod scenario_world_objects_sync;
+#[cfg(test)]
+mod scenario_experience_orbs;
 #[cfg(test)]
 mod scenario_gen_delta;
 #[cfg(test)]
@@ -642,6 +645,10 @@ fn parse_args(user: user::LaunchUser, words: Vec<String>) -> Args {
     roofs_view::prepare(&mut a);
     let _ = session::EXTRA_PACKS.set(a.datapacks.clone());
     terrain_play::prepare(&mut a);
+    if let Err(e) = orbs_view::check_args(&a) {
+        eprintln!("{e}");
+        std::process::exit(2);
+    }
     beside_play::prepare(&mut a);
     parity_play::prepare(&a);
     account_play::prepare(&a);
@@ -877,6 +884,8 @@ struct App {
     beside_play: Option<beside_play::BesidePlay>,
     /// 生物走路的连拍（`beside:mobs`、`multiplayer:mobs`，见 `herd_view.rs`）。
     film: Option<herd_view::Film>,
+    /// 经验球的静物和连拍。
+    orbs_film: Option<orbs_view::Film>,
     /// 结构视图看的那个结构（`--ui-test structure:…`）。
     structure_view: Option<structure_view::Target>,
     /// 地形命令视图放的东西（`--ui-test commands:terrain`）。
@@ -944,16 +953,73 @@ fn light_upload(col: [i32; 2], l: std::sync::Arc<world::light::ColumnLight>, win
     gfx::LightColumn { col, window, source: std::sync::Arc::new(LightRows(l)) }
 }
 
+/// 方块表给建筑高度，登录包给类型的名字，配置时收到的注册表给这个类型的天空光。
+fn remote_terrain(height: world::LevelHeight, id: world::Identifier, registries: &protocol::RegistryAccess) -> Result<world::terrain_gen::Terrain, String> {
+    let mut kind = world::dimension::DimensionType::new(id, height.min_y(), height.height())?;
+    let key = world::Identifier::parse("minecraft:dimension_type").unwrap();
+    if let Some(bytes) = registries.registry(key).and_then(|r| r.data(id)) {
+        let data: serde_json::Value = serde_json::from_slice(bytes).map_err(|e| format!("维度类型 {id} 读不出来：{e}"))?;
+        kind.has_skylight = data["has_skylight"].as_bool().ok_or_else(|| format!("维度类型 {id} 缺少有效的 has_skylight"))?;
+    }
+    Ok(world::terrain_gen::Terrain::remote(kind))
+}
+
+#[test]
+fn 远程主世界按登录时收到的类型算天空光() {
+    let mut kind = world::dimension::DimensionType::overworld();
+    for sky in [false, true] {
+        kind.has_skylight = sky;
+        let types = server::sync::level_registries(&kind);
+        let terrain = Arc::new(remote_terrain(kind.height, kind.id, &types).unwrap());
+        let mut s = Streamer::receiver(terrain, 2, Arc::new(jobs::pools_of(1)));
+        let column = Arc::new(world::Column::with_height(kind.height));
+        for x in -1..=1 {
+            for z in -1..=1 {
+                s.receive([world::chunks::Change::Load((x, z), column.clone())]);
+            }
+        }
+        let end = Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            s.lights.update((0, 0), &s.store);
+            if let Some(light) = s.lights.column(0, 0) {
+                assert_eq!(light.get(3, 120, 2) & 0xff, if sky { 0xf0 } else { 0 });
+                break;
+            }
+            assert!(Instant::now() < end, "远程列没有算完光照");
+            std::thread::yield_now();
+        }
+    }
+}
+
+fn light_window_origin(height: world::LevelHeight, y: i32, current: i32) -> i32 {
+    let (bottom, top) = (height.min_y(), height.end() - gfx::lightvol::HEIGHT as i32);
+    // 整个世界都放得下，窗口固定在底部，初始窗口也要校正。
+    if top <= bottom {
+        return bottom;
+    }
+    if (112..240).contains(&(y - current)) || (current == bottom && y < bottom + 112) || (current == top && y >= top) {
+        return current;
+    }
+    ((y - 144).div_euclid(64) * 64).clamp(bottom, top)
+}
+
+#[test]
+fn 矮世界的光照窗口从世界底部开始() {
+    for min in [-64, 0, 16] {
+        for size in [128, 256] {
+            let height = world::LevelHeight::new(min, size).unwrap();
+            for y in [min + 4, 120, height.max_y()] {
+                assert_eq!(light_window_origin(height, y, 0), min);
+            }
+        }
+    }
+}
+
 impl App {
     /// 相机上下走远了：光照换一段高度，全部重传。
     fn move_light_window(&mut self) {
         let y = self.camera.game.player.pos.y as i32;
-        let height = self.streamer.height();
-        let (bottom, top) = (height.min_y(), height.end() - gfx::lightvol::HEIGHT as i32);
-        if (112..240).contains(&(y - self.light_window)) || (self.light_window == bottom && y < bottom + 112) || (self.light_window == top && y >= top) {
-            return;
-        }
-        let w = ((y - 144).div_euclid(64) * 64).clamp(bottom, top);
+        let w = light_window_origin(self.streamer.height(), y, self.light_window);
         if w != self.light_window {
             self.light_window = w;
             self.pending.clear_lights();
@@ -1872,18 +1938,6 @@ impl App {
         }
         self.dialogs(self.gui.as_ref().is_some_and(|g| g.sidebar.0 != self.camera.game.ticks));
         if let Some(g) = self.gui.as_mut() {
-            if self.camera.remote() {
-                // 影子的表是空的，照收到的显示
-                self.camera.replica.items.show();
-            } else {
-                let lv = &self.camera.game.lv.packs;
-                let mut packs = gui::PACKS.write().unwrap();
-                if packs.len() > lv.len() {
-                    packs.clear();
-                }
-                let n = packs.len();
-                packs.extend_from_slice(&lv[n..]);
-            }
             g.time = self.camera.game.lv.time;
             self.camera.game.cmd.words = g.words();
         }
@@ -2018,6 +2072,8 @@ impl App {
             }
             let sight = particles::Sight::new(&camera, self.renderer.as_ref().map_or(16.0 / 9.0, |r| r.extent().0 as f32 / r.extent().1.max(1) as f32));
             self.fx.world.emit(self.camera.replica.entities.drops(), &mut entities, &sight, cam_pos, pt, q, target, |x, y, z| st.light_at(x, y, z));
+            things::orbs(&mut entities, &self.camera.game, &self.camera.replica, &self.fx.orb_copies, eye,
+                |p| sim::Blocks::block(&WorldView(st), p.x, p.y, p.z), |x, y, z| st.light_at(x, y, z));
             if let Some(g) = self.gui.as_mut() {
                 let view = WorldView(st);
                 live::emit(&mut entities, &self.camera.game.lv, &self.camera.replica.block_entities, &self.fx.lids, &self.fx.flushed, g, |p| sim::Blocks::block(&view, p.x, p.y, p.z), cam_pos, pt, |x, y, z| st.light_at(x, y, z));
@@ -3318,13 +3374,13 @@ impl App {
             if let Some(&c) = first.get("shelf")
                 && let Some((m, _)) = e.mb_master(c, e.get(c))
             {
-                let tag = e.lv.pack(vec![sim::item::Stack::named("iron_ingot", 32), None, sim::item::Stack::named("coal", 16)]);
+                let inside = vec![sim::item::Stack::named("iron_ingot", 32), None, sim::item::Stack::named("coal", 16)];
                 let mut items = vec![None; 24];
                 for (i, n) in [(0, "crate"), (1, "reinforced_crate"), (2, "shulker_box"), (5, "red_shulker_box"), (6, "crate"), (8, "crate"), (9, "lime_shulker_box"), (13, "reinforced_crate"), (16, "blue_shulker_box"), (22, "crate")] {
                     items[i] = sim::item::Stack::named(n, 1);
                 }
                 if let Some(s) = &mut items[0] {
-                    s.tag = tag;
+                    s.set_contents(inside);
                 }
                 e.entity(m).items = items;
                 let id = e.get(m);
@@ -3865,9 +3921,8 @@ impl App {
             let mut items = vec![None; sim::tech::toolbox::SLOTS];
             items[1] = sim::item::Stack::named("apple", 3);
             items[5] = sim::item::Stack::named("ie_screwdriver", 1);
-            let tag = self.camera.game.lv.pack(items);
             let sel = self.camera.game.inv.selected;
-            self.camera.game.inv.items[sel] = sim::item::Stack::named("toolbox", 1).map(|s| sim::item::Stack { tag, ..s });
+            self.camera.game.inv.items[sel] = sim::item::Stack::named("toolbox", 1).map(|s| s.with_contents(items));
             self.open_toolbox(Some(sel));
         }
         if let Some(m) = cloche.filter(|_| view.split(',').any(|v| v == "cloche")) {
@@ -4422,6 +4477,11 @@ impl App {
         {
             self.herd_shot(s);
         }
+        if self.orbs_film.as_ref().is_some_and(|f| f.takes())
+            && let Some(s) = shot.take()
+        {
+            self.orbs_shot(s);
+        }
         if self.script_play.as_ref().is_some_and(|p| p.takes())
             && let Some(s) = shot.take()
         {
@@ -4433,10 +4493,12 @@ impl App {
             {
                 if let Err(e) = write_shot(out, &shot) {
                     eprintln!("截图没存上：{e}");
+                    self.script_play = None;
                     std::process::exit(1);
                 }
                 if self.beside_play.as_ref().is_some_and(|p| p.errors > 0) || self.script_play.as_ref().is_some_and(|p| p.errors > 0) {
                     self.end_session();
+                    self.script_play = None;
                     beside_play::clean();
                     std::process::exit(1);
                 }
@@ -4790,7 +4852,8 @@ impl App {
         let height = s.replica.chunk.height().ok_or("服务器没说世界多高")?;
         let view = self.view.min(s.replica.chunk.radius.max(2));
         let mut o = session::shadow(view, &self.pools, &self.options, hooks::shared(), false);
-        o.terrain = Arc::new(world::terrain_gen::Terrain::elsewhere(height)?);
+        let kind = s.replica.login.as_ref().ok_or("服务器没说维度类型")?.common_player_spawn_info.dimension_type;
+        o.terrain = Arc::new(remote_terrain(height, kind, &s.registries)?);
         o.streamer = Streamer::receiver(o.terrain.clone(), view, self.pools.clone());
         let mut replica = s.replica;
         replica.generator.pools = Some(self.pools.clone());
@@ -6536,12 +6599,26 @@ impl sim::Blocks for WorldEdit<'_> {
     }
 
     fn ceiling(&self, x: i32, z: i32) -> Option<i32> {
+        if self.0.store.dimension() != world::dimension::overworld() {
+            return None;
+        }
         Some(self.1.ceiling(x, z)?.max(self.0.edit_top(x, z) + 1))
     }
 }
 
 impl interact::EditWorld for WorldEdit<'_> {
+    fn turn_to(&mut self, to: world::Identifier) -> bool {
+        self.0.store.turn_to(to, &mut self.0.lights)
+    }
+
+    fn secondary_store(&mut self) -> Option<(&mut world::chunks::ChunkStore, &mut world::stream::Lights)> {
+        Some((&mut self.0.store, &mut self.0.lights))
+    }
+
     fn apply(&mut self, list: &[([i32; 3], world::BlockId)]) -> bool {
+        if self.0.store.dimension() != world::dimension::overworld() {
+            return self.0.store.set_blocks(list);
+        }
         self.0.set_blocks(list)
     }
 
@@ -7043,6 +7120,7 @@ fn client(line: front::Line, process_start: Instant) -> Result<(), String> {
         terrain_play: None,
         beside_play: None,
         film: None,
+        orbs_film: None,
         structure_view: None,
         commands_terrain: None,
         roofs: None,

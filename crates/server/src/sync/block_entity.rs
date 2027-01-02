@@ -11,7 +11,7 @@ use super::patch;
 use crate::{ServerPlayer, stack};
 use net::Bytes;
 use protocol::game::chunk::{ChunkBody, ClientboundBlockEntities};
-use protocol::game::types::{BLOCK_POS, DATA};
+use protocol::game::types::{BLOCK_POS, DATA, ITEM_STACK};
 use protocol::{ByteReader, CodecError, FriendlyByteBuf, StreamCodec};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -56,10 +56,10 @@ fn show(id: BlockId) -> Show {
     }
 }
 
-/// 给客户端的那一份：战利品表、附件、几个人开着都不给。
+/// 给客户端的那一份：战利品表、附件、熔炉烧过的配方、几个人开着都不给。
 fn shown(show: Show, b: &BlockEntity) -> BlockEntity {
     let watched = b.viewers > 0;
-    let mut b = BlockEntity { viewers: 0, serial: 0, attachments: Default::default(), loot: None, ..b.clone() };
+    let mut b = BlockEntity { viewers: 0, serial: 0, attachments: Default::default(), loot: None, used: Vec::new(), ..b.clone() };
     if matches!(show, Show::Outside | Show::Data) {
         b.items.fill(None);
     }
@@ -300,7 +300,10 @@ impl Wire {
         };
         let mut items = FriendlyByteBuf::new();
         items.write_var_int(b.items.len() as i32);
-        b.items.iter().for_each(|s| put_slot(&mut items, s));
+        let recipe = recipe_display(s.state);
+        for (index, slot) in b.items.iter().enumerate() {
+            put_slot(&mut items, slot, recipe && index == 0);
+        }
         // 写成字再读回来，小数和收的那边手里的一样（直接转的话 f32 会带一长串尾数）
         let wire = Wire { plain: parse(&json(&plain)?)?, items: items.into_vec().into() };
         for part in [&json(&wire.plain)?.into(), &wire.items] {
@@ -392,7 +395,8 @@ fn entity(wire: &Wire) -> Result<(BlockId, Arc<BlockEntity>), CodecError> {
     }
     let mut i = ByteReader::new(&wire.items);
     let n = i.read_count_max(MAX_SLOTS)?;
-    let items = (0..n).map(|_| read_slot(&mut i)).collect::<Result<_, _>>()?;
+    let recipe = recipe_display(block);
+    let items = (0..n).map(|index| read_slot(&mut i, recipe && index == 0)).collect::<Result<_, _>>()?;
     if i.remaining() > 0 {
         return Err(CodecError(format!("方块实体的物品格后面还多 {} 字节", i.remaining())));
     }
@@ -409,16 +413,29 @@ fn entity(wire: &Wire) -> Result<(BlockId, Arc<BlockEntity>), CodecError> {
     Ok((block, Arc::new(entity)))
 }
 
-/// 一格。只画出来看，所以不带里面装的东西。
-fn put_slot(o: &mut FriendlyByteBuf, s: &Slot) {
+/// 森罗厨房 RecipeBlockEntityRender 画的是第零格菜谱里记的成品。
+/// 其他展示格只画物品本身，不把容器里的东西发给旁观者。
+fn recipe_display(state: BlockId) -> bool {
+    of_state(state).is_some_and(|t| t.id.as_str() == "kaleidoscope_cookery:recipe_block")
+}
+
+fn put_slot(o: &mut FriendlyByteBuf, s: &Slot, contents: bool) {
     o.write_bool(s.is_some());
     if let Some(s) = s {
-        o.write_bytes(&stack::encode(&stack::plain(s)));
+        let item = if contents { stack::write(s) } else { stack::plain(s) };
+        o.write_bytes(&stack::encode(&item));
     }
 }
 
-fn read_slot(i: &mut ByteReader) -> Result<Slot, CodecError> {
-    if i.read_bool()? { stack::read_plain(i).map(Some) } else { Ok(None) }
+fn read_slot(i: &mut ByteReader, contents: bool) -> Result<Slot, CodecError> {
+    if !i.read_bool()? {
+        return Ok(None);
+    }
+    if contents {
+        let item = stack::read(&ITEM_STACK.decode(i)?)?;
+        return item.map(Some).ok_or_else(|| CodecError("菜谱格不应为空".into()));
+    }
+    stack::read_plain(i).map(Some)
 }
 
 #[cfg(test)]

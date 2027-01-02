@@ -57,7 +57,7 @@ impl ItemBehaviour for BowItem {
                 return;
             }
             // 创造模式身上没有箭也射得出普通的
-            let Some(ammo) = at.and_then(|i| cx.items.slots[i]).or_else(|| modapi::reg().item(ARROW).map(|i| Stack::new(i, 1))) else { return };
+            let Some(ammo) = at.and_then(|i| cx.items.slots[i].clone()).or_else(|| modapi::reg().item(ARROW).map(|i| Stack::new(i, 1))) else { return };
             let hand = if offhand { PlayerItems::OFFHAND } else { cx.items.selected };
             let bow = cx.items.slots[hand].clone();
             // useAmmo：无限的不用箭，射出去的捡不起来

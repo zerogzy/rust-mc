@@ -57,9 +57,9 @@ fn sixteen_kinds() {
 /// 2×2 的合成格里摆上 `grid`，结果格里是什么。
 fn craft(g: &mut Game, grid: [Slot; 4]) -> Slot {
     g.open_own();
-    g.inv.craft[..4].copy_from_slice(&grid);
+    g.inv.craft[..4].clone_from_slice(&grid);
     g.menu.calc(&g.inv);
-    g.menu.result
+    g.menu.result.clone()
 }
 
 // vanilla-extra-maps / 复制、锁住探险地图 / 工作台：加空地图复制
@@ -71,9 +71,9 @@ fn crafting_with_empty_maps_copies() {
     let id = g.lv.add_map(Map::new(0.5, 0.5, 0));
     let blank = Some(stack("map", 1));
     let one = aimed("plains_village_map", id);
-    assert_eq!(craft(&mut g, [Some(one), blank, None, None]), Some(Stack { count: 2, ..one }), "两张同编号的，标记也在");
-    assert_eq!(craft(&mut g, [Some(one), blank, blank, None]), Some(Stack { count: 3, ..one }));
-    assert_eq!(craft(&mut g, [Some(one), blank, blank, blank]), Some(Stack { count: 4, ..one }));
+    assert_eq!(craft(&mut g, [Some(one.clone()), blank.clone(), None, None]), Some(Stack { count: 2, ..one.clone() }), "两张同编号的，标记也在");
+    assert_eq!(craft(&mut g, [Some(one.clone()), blank.clone(), blank.clone(), None]), Some(Stack { count: 3, ..one.clone() }));
+    assert_eq!(craft(&mut g, [Some(one.clone()), blank.clone(), blank.clone(), blank]), Some(Stack { count: 4, ..one.clone() }));
     assert_eq!(craft(&mut g, [Some(one), None, None, None]), None, "没有空地图");
 }
 
@@ -84,7 +84,7 @@ fn crafting_with_empty_maps_copies() {
 fn crafting_with_paper_does_not_zoom() {
     let (mut g, _) = game(GameMode::Survival);
     let id = g.lv.add_map(Map::new(0.5, 0.5, 0));
-    let around = |s: Stack| std::array::from_fn::<Slot, 9, _>(|i| Some(if i == 4 { s } else { stack("paper", 1) }));
+    let around = |s: Stack| std::array::from_fn::<Slot, 9, _>(|i| Some(if i == 4 { s.clone() } else { stack("paper", 1) }));
     let craft = |s| sim::rules::rules().craft(&around(s), 3);
     assert_eq!(craft(aimed("plains_village_map", id)), None);
     assert!(craft(Stack { tag: id, ..stack("filled_map", 1) }).is_some(), "对照：已填地图能放大");
@@ -97,19 +97,19 @@ fn crafting_with_paper_does_not_zoom() {
 fn unnumbered_maps_copy_but_do_not_zoom() {
     let (mut g, _) = game(GameMode::Survival);
     let craft = |grid: [Slot; 9]| sim::rules::rules().craft(&grid, 3);
-    let beside = |s: Stack, blanks: usize| craft(std::array::from_fn(|i| if i == 0 { Some(s) } else { (i <= blanks).then(|| stack("map", 1)) }));
-    let around = |s: Stack| craft(std::array::from_fn(|i| Some(if i == 4 { s } else { stack("paper", 1) })));
+    let beside = |s: &Stack, blanks: usize| craft(std::array::from_fn(|i| if i == 0 { Some(s.clone()) } else { (i <= blanks).then(|| stack("map", 1)) }));
+    let around = |s: &Stack| craft(std::array::from_fn(|i| Some(if i == 4 { s.clone() } else { stack("paper", 1) })));
     for name in ["plains_village_map", "filled_map"] {
         let one = stack(name, 1);
         assert_eq!(one.tag, 0, "前提：{name} 没有编号");
-        assert_eq!(beside(one, 1), Some(Stack { count: 2, ..one }), "两张没有编号的 {name}");
-        assert_eq!(beside(one, 3), Some(Stack { count: 4, ..one }), "三张空地图");
-        assert_eq!(beside(one, 0), None, "{name} 旁边没有空地图");
+        assert_eq!(beside(&one, 1), Some(Stack { count: 2, ..one.clone() }), "两张没有编号的 {name}");
+        assert_eq!(beside(&one, 3), Some(Stack { count: 4, ..one.clone() }), "三张空地图");
+        assert_eq!(beside(&one, 0), None, "{name} 旁边没有空地图");
     }
     let one = stack("filled_map", 1);
-    assert_eq!(around(one), None, "没有编号的不能放大");
+    assert_eq!(around(&one), None, "没有编号的不能放大");
     let id = g.lv.add_map(Map::new(0.5, 0.5, 0));
-    assert!(around(Stack { tag: id, ..one }).is_some(), "对照：有编号的能放大");
+    assert!(around(&Stack { tag: id, ..one }).is_some(), "对照：有编号的能放大");
 }
 
 // vanilla-extra-maps / 探险地图的物品 / 展示框："占满一整格"（`ItemFrame` 的包围盒，画在 client）
@@ -131,13 +131,12 @@ fn framed_map_fills_the_block() {
 // vanilla-extra-maps / 探险地图的物品：需求里的"和已填地图一样"：物品的包里，编号是地图的编号，不当成别的内容的编号
 #[test]
 fn sent_with_a_map_number() {
-    let (mut g, _) = game(GameMode::Survival);
-    // 1 号内容：一个工具箱之类里面的东西。编号同样是 1 的地图不该带上它
-    g.lv.packs.push(vec![Some(stack("stone", 5))]);
-    let sent = |s: Stack| server::stack::write(&s, &g.lv);
-    let inside = |s: Stack| server::stack::read(&sent(s)).expect("读得回来").inside;
-    assert_eq!(inside(aimed("plains_village_map", 1)), []);
-    assert_ne!(inside(Stack { tag: 1, ..stack("shulker_box", 1) }), [], "对照：潜影盒带着里面的东西");
+    let round_trip = |s: &Stack| server::stack::read(&server::stack::write(s)).expect("读得回来");
     let s = aimed("plains_village_map", 1);
-    assert_eq!(server::stack::read(&sent(s)).expect("读得回来").stack, Some(s), "编号和标记都送到了");
+    // 编号同为 1 的地图不该带上潜影盒里的东西。
+    let shulker = Stack { tag: 1, ..stack("shulker_box", 1) }.with_contents(vec![Some(stack("stone", 5))]);
+    let received = round_trip(&s);
+    assert_eq!(received.as_ref().expect("有地图").contents(), []);
+    assert_ne!(round_trip(&shulker).expect("有潜影盒").contents(), [], "对照：潜影盒带着里面的东西");
+    assert_eq!(received, Some(s), "编号和标记都送到了");
 }

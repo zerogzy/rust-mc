@@ -408,7 +408,7 @@ fn read_own(kind: u32, i: &mut ByteReader) -> Result<Show, CodecError> {
             if s.id != rocket().id {
                 return Err(bad(format!("{} 不是烟花火箭", s.name())));
             }
-            Show::Firework { pos, vel, firework: s.firework_ref() }
+            Show::Firework { pos, vel, firework: s.firework_ref().clone() }
         }
         FLUSHED => Show::Flushed { pos: get_vec(i)?, stack: stack::read_plain(i)? },
         PARKOUR => Show::Ext(match i.read_byte()? {
@@ -449,7 +449,7 @@ mod tests {
             Show::Crash { wood: vec![(a, id), (b, id)], leaves: vec![(b, id)] },
             Show::Trail { pos: a, vel: b },
             Show::Firework { pos: a, vel: b, firework },
-            Show::Flushed { pos: a, stack: Stack { id: item, count: 5, damage: 6, tag: 7, title, comps } },
+            Show::Flushed { pos: a, stack: Stack { damage: 6, tag: 7, ..Stack::new(item, 5) }.with_title(title).with_comps(comps) },
             Show::Ext(Fx::Dust { pos: a, v: b, id, at }),
             Show::Ext(Fx::EndRod { pos: a, v: b }),
             Show::Ext(Fx::Destroy(at, id)),

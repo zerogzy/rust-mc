@@ -67,7 +67,7 @@ pub fn emit_tech(out: &mut Verts, p: IVec3, id: BlockId, be: &BlockEntity, base:
         // CoresampleRenderer：样本斜 45° 插在架子上（renderStatic FIXED）
         sim::tech::Tk::Coresample => {
             let Some(s) = be.items.first().cloned().flatten() else { return };
-            let Some(p) = blockitem::paint(s.id, s.tag, false) else { return };
+            let Some(p) = blockitem::paint(&s, false) else { return };
             let yaw = match reg().get(id, "facing") {
                 Some("north") => std::f32::consts::PI,
                 Some("west") => -std::f32::consts::FRAC_PI_2,
@@ -120,7 +120,7 @@ pub fn emit_tech(out: &mut Verts, p: IVec3, id: BlockId, be: &BlockEntity, base:
         // ChargingStationRenderer：放着的东西缩小立在台子上（renderStatic FIXED）
         sim::tech::Tk::Charger => {
             let Some(s) = be.items.first().cloned().flatten() else { return };
-            let Some(p) = blockitem::paint(s.id, s.tag, false) else { return };
+            let Some(p) = blockitem::paint(&s, false) else { return };
             let f = reg().get(id, "facing").unwrap_or("south");
             let m = base
                 * Mat4::from_translation(Vec3::new(0.5, 0.3125, 0.5))
@@ -358,7 +358,7 @@ fn draw(out: &mut Verts, name: &str, m: &Mat4, light: [f32; 2]) {
 
 /// renderStatic(FIXED)。
 fn item(out: &mut Verts, s: Stack, m: Mat4, light: [f32; 2]) {
-    if let Some(p) = blockitem::paint(s.id, s.tag, false) {
+    if let Some(p) = blockitem::paint(&s, false) {
         blockitem::emit_paint(out, &p, &(m * blockitem::display(&p.look.fixed, false)), &Mat4::IDENTITY, light, false);
     }
 }
@@ -705,7 +705,7 @@ fn machines(out: &mut Verts, gui: &mut Gui, p: IVec3, id: BlockId, be: &BlockEnt
         // SiloRenderer：四面画存的那样东西（GUI 样子压扁）和数量
         Mb::Silo => {
             let Some(s) = be.items.first().cloned().flatten() else { return };
-            let Some(look) = blockitem::paint(s.id, s.tag, false) else { return };
+            let Some(look) = blockitem::paint(&s, false) else { return };
             let label = t.v[0].to_string();
             let w = gui.text_width(&label) * 0.28125;
             let mut m = base * tr(0.5, 5.0, 0.5) * Mat4::from_scale(Vec3::splat(0.0625));

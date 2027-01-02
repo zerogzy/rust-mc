@@ -108,7 +108,7 @@ fn sort(v: &EntityVertex, translucent: bool) -> Option<(Geometry, Skin, bool)> {
         (1, _) => pick(Hand, HandWater),
         // 投影仪的投影要盖在最前面，光影包里没有对应的程序
         (2.., _) => return None,
-        (_, 2 | 6) => pick(Particles, ParticlesTranslucent),
+        (_, 2 | 6 | 7) => pick(Particles, ParticlesTranslucent),
         (_, 5) => Weather,
         (_, 3) => pick(Block, BlockTranslucent),
         _ => pick(Entities, EntitiesTranslucent),

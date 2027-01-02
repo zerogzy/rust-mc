@@ -90,7 +90,7 @@ impl Icons {
         }
         look.tints.hash(&mut h);
         for (s, m) in &look.shown {
-            (s.id, s.tag, s.comps.clone(), m.to_cols_array().map(f32::to_bits)).hash(&mut h);
+            (s.id, s.tag, &s.data, m.to_cols_array().map(f32::to_bits)).hash(&mut h);
         }
         let s = s.clone();
         self.cached(h.finish() | 1 << 63, scale, atlas, &|me: &Self, n| match blockitem::paint_stack(&s, false, blockitem::At::Gui) {
@@ -117,10 +117,14 @@ impl Icons {
         self.cached(h.finish() | 1 << 63, scale, atlas, &|me: &Self, n| draw(me, n).unwrap_or_else(|| Canvas::new(n, n).px))
     }
 
-    /// 样子跟着 tag 走的物品（沉浸工程的岩芯样本）：由 tag 那一包定，包只增不改，按 (编号, tag) 存一格。
-    pub fn tagged(&mut self, id: BlockId, tag: u32, scale: u32, atlas: &mut Atlas) -> Rect {
-        let key = id as u64 | (tag as u64) << 16 | 1 << 62;
-        self.cached(key, scale, atlas, &|me: &Self, s| match blockitem::paint(id, tag, false) {
+    /// 样子跟着带的数据走的物品（沉浸工程的岩芯样本）：按 (编号, 数据的内容) 存一格。
+    pub fn by_data(&mut self, s: &Stack, scale: u32, atlas: &mut Atlas) -> Rect {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        (s.id, &s.data).hash(&mut h);
+        let key = h.finish() & !(1 << 63) | 1 << 62;
+        let stack = s.clone();
+        self.cached(key, scale, atlas, &|me: &Self, s| match blockitem::paint(&stack, false) {
             Some(p) => me.render_look(&p, s),
             None => Canvas::new(s, s).px,
         })

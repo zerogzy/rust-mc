@@ -48,7 +48,7 @@ fn main() {
 
     let t = terrain(&jar);
     let g = t.generator();
-    let (first, found) = time(|| g.locate_unclaimed_structure(&["minecraft:buried_treasure"], [0, 64, 0], 50, &|_, _| true));
+    let (first, found) = time(|| g.locate_unclaimed_structure(&["minecraft:monument"], [0, 64, 0], 50, &|_, _| true));
     assert!(found.is_none(), "没启用的结构不该找得到");
     println!("结构没启用，50 圈：{first:.3} ms");
 

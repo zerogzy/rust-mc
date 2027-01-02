@@ -91,7 +91,7 @@ pub fn instr_of(s: &Stack) -> Option<&Instr> {
 /// LogicCircuitBoardItem.buildCircuitBoard（名字 = CUSTOM_NAME，走物品自己的名字）。
 pub fn circuit_board(i: &Instr, name: &str) -> Option<Stack> {
     let s = Stack::named("logic_circuit", 1)?;
-    Some(Stack { title: crate::item::Name::new(name), ..s }.with_tech(ItemData::Circuit(i.clone())))
+    Some(s.with_title(crate::item::Name::new(name)).with_tech(ItemData::Circuit(i.clone())))
 }
 
 /// IETags.circuitSolder：铜线、铅线。
@@ -217,7 +217,7 @@ impl Edits<'_> {
             self.tech(m).v[4] = key;
             if let Some(s) = edit {
                 let i = instr_of(&s).cloned();
-                let name = s.title.as_str().to_string();
+                let name = s.title().as_str().to_string();
                 self.table_set(m, i, &name);
                 return;
             }

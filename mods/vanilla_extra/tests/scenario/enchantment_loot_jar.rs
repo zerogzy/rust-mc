@@ -59,8 +59,8 @@ fn field() -> CommandGame {
 #[track_caller]
 fn make(c: &mut CommandGame, item: &str, ench: Ench) -> Slot {
     c.ok(&format!("item replace entity @s weapon.mainhand with {}", text(item, ench)));
-    let s = c.host.items[0];
-    carries(s, item, ench);
+    let s = c.host.items[0].clone();
+    carries(s.clone(), item, ench);
     s
 }
 
@@ -113,7 +113,7 @@ fn dig(g: &mut Game, b: BlockId, tool: Slot) -> Drops {
 #[track_caller]
 fn arm(g: &mut Game, tool: Slot) {
     wipe(g);
-    g.held = tool;
+    g.held = tool.clone();
     g.mob_ticks(1);
     assert!(g.mobs.enchantments.len() >= 43, "前提：生物那边有附魔的注册表");
     assert_eq!(g.mobs.gear[&PLAYER][EquipmentSlot::MainHand as usize], tool, "前提：生物那边知道玩家手里是什么");
@@ -148,7 +148,7 @@ fn shoot_then_hold(g: &mut Game, bow: Slot, then: Slot) -> Drops {
     let cow = g.mobs.spawn(Kind::Cow, DVec3::new(0.5, 64.0, 5.5), false, false);
     let m = g.mobs.get_mut(cow).unwrap();
     (m.health, m.on_ground) = (1.0, true);
-    g.held = bow;
+    g.held = bow.clone();
     // 低头 10 度，打在牛身上
     (g.player.y_rot, g.player.x_rot) = (0.0, 10.0);
     let arrow = Stack::named("arrow", 1).expect("有箭").id;
@@ -178,10 +178,10 @@ fn 精准采集() {
     let (silk, plain) = (make(&mut c, "diamond_pickaxe", SILK), make(&mut c, "diamond_pickaxe", NONE));
     let g = &mut c.host.game;
     for name in ["stone", "diamond_ore", "glass", "grass_block", "ice", "sea_lantern"] {
-        assert_eq!(dig(g, block(name), silk), [(name, 1)], "精准采集挖 {name}");
+        assert_eq!(dig(g, block(name), silk.clone()), [(name, 1)], "精准采集挖 {name}");
     }
-    assert_eq!(dig(g, block("stone"), plain), [("cobblestone", 1)]);
-    assert_eq!(dig(g, block("diamond_ore"), plain), [("diamond", 1)]);
+    assert_eq!(dig(g, block("stone"), plain.clone()), [("cobblestone", 1)]);
+    assert_eq!(dig(g, block("diamond_ore"), plain.clone()), [("diamond", 1)]);
     assert_eq!(dig(g, block("glass"), plain), [], "没有附魔时玻璃不掉");
 }
 
@@ -195,7 +195,7 @@ fn 时运挖矿() {
     let ore = block("diamond_ore");
     let mut seen = [0usize; 5];
     for _ in 0..5000 {
-        let d = dig(g, ore, pick);
+        let d = dig(g, ore, pick.clone());
         let [("diamond", n @ 1..=4)] = d[..] else { panic!("每次掉 1～4 个钻石：{d:?}") };
         seen[n as usize] += 1;
     }
@@ -217,7 +217,7 @@ fn 时运挖红石和作物() {
         let b = block(name);
         let mut seen = BTreeSet::new();
         for _ in 0..2000 {
-            let d = dig(g, b, pick);
+            let d = dig(g, b, pick.clone());
             assert!(d.len() == 1 && d[0].0 == item, "{name} 掉的是 {item}：{d:?}");
             seen.insert(d[0].1);
         }
@@ -226,7 +226,7 @@ fn 时运挖红石和作物() {
 
     // 紫水晶簇：镐挖是 4 个，乘 1～4。这张表用的物品标签规则表里没有，从 jar 里读
     let cluster = block("amethyst_cluster");
-    let seen: BTreeSet<u32> = (0..500).map(|_| count(&dig(g, cluster, pick), "amethyst_shard")).collect();
+    let seen: BTreeSet<u32> = (0..500).map(|_| count(&dig(g, cluster, pick.clone()), "amethyst_shard")).collect();
     assert_eq!(seen, [4, 8, 12, 16].into(), "紫水晶簇掉过哪些个数");
 
     let carrots = reg().with(block("carrots"), "age", "7");
@@ -234,7 +234,7 @@ fn 时运挖红石和作物() {
     let mut average = |tool: Slot, n: usize, most: u32| -> f64 {
         let mut sum = 0;
         for _ in 0..n {
-            let d = dig(g, carrots, tool);
+            let d = dig(g, carrots, tool.clone());
             let k = count(&d, "carrot");
             assert!(d.iter().all(|x| x.0 == "carrot") && (2..=most).contains(&k), "{d:?}");
             sum += k;
@@ -255,11 +255,11 @@ fn 时运挖树叶和沙砾() {
     let g = &mut c.host.game;
     let (gravel, leaves) = (block("gravel"), block("oak_leaves"));
     for _ in 0..200 {
-        assert_eq!(dig(g, gravel, shovel), [("flint", 1)]);
+        assert_eq!(dig(g, gravel, shovel.clone()), [("flint", 1)]);
     }
     let mut saplings = 0;
     for _ in 0..5000 {
-        let d = dig(g, leaves, hoe);
+        let d = dig(g, leaves, hoe.clone());
         assert_eq!(count(&d, "oak_leaves"), 0, "时运不掉树叶自己：{d:?}");
         saplings += (count(&d, "oak_sapling") > 0) as usize;
     }
@@ -273,7 +273,7 @@ fn 精准采集和时运都有() {
     let pick = make(&mut c, "diamond_pickaxe", &[("fortune", 3), ("silk_touch", 1)]);
     let g = &mut c.host.game;
     for _ in 0..50 {
-        assert_eq!(dig(g, block("diamond_ore"), pick), [("diamond_ore", 1)]);
+        assert_eq!(dig(g, block("diamond_ore"), pick.clone()), [("diamond_ore", 1)]);
     }
 }
 
@@ -285,8 +285,8 @@ fn 工具不对() {
     let g = &mut c.host.game;
     let ore = block("diamond_ore");
     for _ in 0..50 {
-        assert!(count(&dig(g, ore, iron), "diamond") > 0, "前提：同样的附魔，铁镐挖得出来");
-        assert_eq!(dig(g, ore, wood), [], "木镐挖不出来");
+        assert!(count(&dig(g, ore, iron.clone()), "diamond") > 0, "前提：同样的附魔，铁镐挖得出来");
+        assert_eq!(dig(g, ore, wood.clone()), [], "木镐挖不出来");
     }
 }
 
@@ -333,7 +333,7 @@ fn 带着蜜蜂搬走() {
     g.mobs.hives.insert(AT, home);
     let got = dig_stacks(g, nest, silk);
     assert_eq!(list(&got), [("bee_nest", 1)]);
-    let item = got[0];
+    let item = got.into_iter().next().unwrap();
     let bees = get(&item, "minecraft:bees");
     assert!(matches!(&bees, Some(Tag::List(l)) if l.len() == 2), "物品里有两只蜜蜂：{bees:?}");
     let honey = Tag::Compound([("honey_level".to_string(), Tag::String("3".into()))].into());
@@ -411,7 +411,7 @@ fn 身上的装备() {
         arm(g, sword);
         let mut helmets = 0;
         for _ in 0..20_000 {
-            helmets += count(&slay(g, zombie, helmet), "iron_helmet") as usize;
+            helmets += count(&slay(g, zombie, helmet.clone()), "iron_helmet") as usize;
         }
         share(what, helmets, 20_000, want, 0.009);
     }
@@ -425,8 +425,8 @@ fn 换成别的再打死() {
     let (bow, sword) = (make(&mut c, "bow", NONE), make(&mut c, "diamond_sword", LOOTING));
     let g = &mut c.host.game;
     // 标准差是 1.258 / √1000 = 0.04 和 0.816 / √1000 = 0.026，留 5 个以上；抢夺 II 平均是 2，分得开
-    for (what, first, then, want) in [("射完换成抢夺 III", bow, sword, 2.5), ("射完换成空手", sword, None, 1.0)] {
-        let sum = (0..1000).map(|_| count(&shoot_then_hold(g, first, then), "leather")).sum();
+    for (what, first, then, want) in [("射完换成抢夺 III", &bow, &sword, 2.5), ("射完换成空手", &sword, &None, 1.0)] {
+        let sum = (0..1000).map(|_| count(&shoot_then_hold(g, first.clone(), then.clone()), "leather")).sum();
         mean(what, sum, 1000, want, 0.2);
     }
 }
@@ -437,7 +437,7 @@ fn 不是谁打死的() {
     let mut c = field();
     let sword = make(&mut c, "diamond_sword", LOOTING);
     let g = &mut c.host.game;
-    arm(g, sword);
+    arm(g, sword.clone());
     // 400 头一起从 30 格高摔下来，隔 3 格一头，都在玩家身边 64 格以内
     for i in 0..400 {
         let at = DVec3::new((i % 20 - 10) as f64 * 3.0 + 2.0, 94.0, (i / 20 - 10) as f64 * 3.0 + 2.0);
@@ -510,10 +510,10 @@ fn 拿着剑射死() {
     let mut c = field();
     let (bow, sword) = (make(&mut c, "bow", NONE), make(&mut c, "diamond_sword", FIRE));
     let g = &mut c.host.game;
-    arm(g, sword);
+    arm(g, sword.clone());
     assert!(count(&slay(g, Kind::Cow, None), "cooked_beef") > 0, "前提：拿这把剑直接打死的是熟的");
     for _ in 0..50 {
-        let d = shoot_then_hold(g, bow, sword);
+        let d = shoot_then_hold(g, bow.clone(), sword.clone());
         assert!(count(&d, "beef") > 0 && count(&d, "cooked_beef") == 0, "射死的掉生的：{d:?}");
     }
 }
@@ -541,7 +541,7 @@ fn 挖一窝龟蛋() {
 }
 
 /// 像玩家那样在 `game::Game` 里挖掉 [`AT`] 那一格，还没走刻。
-fn dig_in(p: &mut Play, tool: Slot) -> Vec<Stack> {
+fn dig_in(p: &mut Play, tool: Slot) -> Vec<&Stack> {
     let from = p.g.lv.events.len();
     let sight = game::access::Sight(&p.w);
     let mut e = sim::place::Edits::new(&sight, &mut p.g.lv);
@@ -549,7 +549,7 @@ fn dig_in(p: &mut Play, tool: Slot) -> Vec<Stack> {
     let l = e.finish();
     drop(e);
     game::access::EditWorld::apply(&mut p.w, &l);
-    p.g.lv.events[from..].iter().filter_map(|e| if let Event::Pop { stack, .. } = e { Some(*stack) } else { None }).collect()
+    p.g.lv.events[from..].iter().filter_map(|e| if let Event::Pop { stack, .. } = e { Some(stack) } else { None }).collect()
 }
 
 /// [`AT`] 放一个住着 `n` 只蜜蜂的蜂巢，走一刻。
@@ -576,12 +576,12 @@ fn 拆了蜂巢蜜蜂当刻出来() {
 fn 冻结着搬蜂巢() {
     let mut p = Play::new();
     p.hold("diamond_axe", SILK);
-    let silk = p.g.inv.items[0];
+    let silk = p.g.inv.items[0].clone();
     nest_in(&mut p, 2);
     p.g.lv.tick.set_frozen(true);
     p.tick();
     let got = dig_in(&mut p, silk);
-    assert!(matches!(get(&got[0], "minecraft:bees"), Some(Tag::List(l)) if l.len() == 2), "蜜蜂在物品里：{got:?}");
+    assert!(matches!(get(got[0], "minecraft:bees"), Some(Tag::List(l)) if l.len() == 2), "蜜蜂在物品里：{got:?}");
     p.tick();
     assert!(!p.g.mobs.hives.contains_key(&AT), "世界里不再记着");
 }
@@ -594,8 +594,8 @@ fn 物品里的蜜蜂一只不少() {
     let g = &mut c.host.game;
     let bee = Guest { min: 60_000, health: 10.0, ..Guest::default() };
     g.mobs.hives.insert(AT, Hive { bees: vec![bee; 5] });
-    let item = dig_stacks(g, block("bee_nest"), silk)[0];
-    let (p, _) = g.place_stack(item, AT - IVec3::Y).expect("放得下");
+    let item = dig_stacks(g, block("bee_nest"), silk).into_iter().next().unwrap();
+    let (p, _) = g.place_stack(item.clone(), AT - IVec3::Y).expect("放得下");
     assert_eq!((p, g.mobs.hives[&p].bees.len()), (AT, 5));
     // 方块没了、还没轮到检查，又放回一个
     g.world.set(AT, AIR);
@@ -634,7 +634,7 @@ fn 生物打死的也看它手里的() {
     for _ in 0..5 {
         wipe(g);
         let zombie = g.mobs.spawn(kind("zombie"), NEAR, false, false);
-        g.mobs.get_mut(zombie).unwrap().set_item_slot(EquipmentSlot::MainHand, sword);
+        g.mobs.get_mut(zombie).unwrap().set_item_slot(EquipmentSlot::MainHand, sword.clone());
         let bones = g.mobs.spawn(kind("skeleton"), NEAR + DVec3::X, false, false);
         // 骷髅先打它一下，它才还手
         let (i, k) = (g.mobs.find(zombie).unwrap(), kind("skeleton"));
@@ -683,11 +683,11 @@ fn 受害者那一半看打死它的() {
     let g = &mut c.host.game;
     g.lv.enchantments = all;
     let zombie = kind("zombie");
-    for (mine, its, want) in [(None, special, 0.085), (special, plain, 1.0)] {
+    for (mine, its, want) in [(None, &special, 0.085), (special.clone(), &plain, 1.0)] {
         // `Game::armor` 从脚到头
         g.armor = [None, None, None, mine];
         arm(g, None);
-        let n = (0..2000).filter(|_| count(&slay(g, zombie, its), "iron_helmet") > 0).count();
+        let n = (0..2000).filter(|_| count(&slay(g, zombie, its.clone()), "iron_helmet") > 0).count();
         share("头盔", n, 2000, want, 0.02);
     }
 }
@@ -719,7 +719,7 @@ fn 没有官方jar当没有附魔() {
         let dir = modtest::RulesDir::new();
         let mut g = Game::new(&[&vanilla_extra::MOD], dir.path()).unwrap_or_else(|e| panic!("没有官方 jar 也应能启动：{e}"));
         let comps = sim::components::try_load(r#"{"minecraft:enchantments":{"minecraft:silk_touch":1}}"#, usize::MAX).expect("读得懂");
-        let silk = Some(Stack { comps, ..Stack::named("diamond_pickaxe", 1).expect("有钻石镐") });
+        let silk = Some(Stack::named("diamond_pickaxe", 1).expect("有钻石镐").with_comps(comps));
         assert_eq!(dig(&mut g, STONE, silk), [("cobblestone", 1)]);
         let about = log.lines().into_iter().filter(|l| l.contains("读不到官方 jar，附了魔的工具")).count();
         assert_eq!(about, 1, "应有一条警告：{:?}", log.lines());

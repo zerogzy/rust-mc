@@ -299,7 +299,7 @@ fn arrow(g: &mut Game, from: DVec3) -> u32 {
 }
 
 fn shot(g: &Game, id: u32) -> Option<sim::mob::Shot> {
-    g.mobs.shots.iter().find(|s| s.id == id).copied()
+    g.mobs.shots.iter().find(|s| s.id == id).cloned()
 }
 
 // monsters / 射箭 / 打中玩家
@@ -336,7 +336,7 @@ fn in_wall(g: &mut Game) -> (u32, IVec3) {
         }
     }
     let s = shot(g, id).unwrap();
-    assert!(s.arrow.unwrap().in_ground, "{s:?}");
+    assert!(s.arrow.clone().unwrap().in_ground, "{s:?}");
     assert_eq!(s.vel, DVec3::ZERO);
     assert!((s.pos.x - (wall.x as f64 - 0.05)).abs() < 1e-6, "停在墙面外面一点点：{} 墙 {}", s.pos.x, wall.x);
     let hit = IVec3::new(wall.x, s.pos.y.floor() as i32, wall.z);

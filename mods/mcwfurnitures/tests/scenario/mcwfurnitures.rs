@@ -620,6 +620,7 @@ fn 再放下是空的() {
     assert_eq!(picked.len(), 1, "前提：掉出来一个 oak_drawer_counter，实际掉落：{:?}", drops(&g));
     let s = picked[0].clone();
     assert_eq!(s.tag, 0, "掉出来的柜台物品里不应带原来的东西（tag 应是 0），实际 tag {}", s.tag);
+    assert!(s.contents().is_empty(), "掉出来的柜台物品里不应带原来的东西，实际有 {:?}", s.contents());
     // 捡起来（拿在主手），对着下面那格石头的顶面放下
     g.held = Some(s);
     g.player.y_rot = YAW_NORTH;

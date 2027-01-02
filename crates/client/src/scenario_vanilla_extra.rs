@@ -263,7 +263,7 @@ fn raised_shields_use_the_blocking_display() {
         (p.holding, p.held_for) = (1, 7);
         assert_eq!([false, true].map(|off| crate::gui::in_hand(&p, false, off, &shield)), [Some(7), None], "只有举着的那只手");
         let special = |s: &sim::item::Stack| crate::blockitem::special_of(s).expect("盾牌自己给四边形");
-        let mut red = shield;
+        let mut red = shield.clone();
         sim::components::apply(&mut red, &[("minecraft:base_color".to_string(), Some(sim::commands::nbt::Tag::String("red".into())))].into());
         let (plain, red) = (special(&shield), special(&red));
         assert_eq!((plain.faces.len(), red.faces.len()), (12, 12));
@@ -395,7 +395,7 @@ fn drawing_a_bow_hides_the_other_hand() {
 #[test]
 fn saved_mobs_come_back_the_same() {
     installed(here!("saved_mobs_come_back_the_same"), || {
-        use server::world::save::{LevelData, PlayerData, WorldData};
+        use server::world::save::{DimensionData, LevelData};
         use vanilla_extra::creeper::CreeperData;
         let hooks = crate::hooks::shared();
         server::world::save::install_codecs(&hooks);
@@ -413,9 +413,8 @@ fn saved_mobs_come_back_the_same() {
                 m.set_item_slot(EquipmentSlot::MainHand, sim::item::Stack::named("minecraft:bow", 1));
             }
         }
-        let p = sim::player::Player::new(DVec3::ZERO, sim::player::GameMode::Survival);
-        let w = WorldData::capture("", 7, 0.0, PlayerData::capture(&p, &Default::default()), &game::Drops::new(), LevelData::default(), &mobs);
-        let w: WorldData = serde_json::from_str(&serde_json::to_string(&w).unwrap()).unwrap();
+        let w = DimensionData::capture(&game::Drops::new(), LevelData::default(), &mobs);
+        let w: DimensionData = serde_json::from_str(&serde_json::to_string(&w).unwrap()).unwrap();
         let mut back = Mobs::new(1);
         back.set_hooks(hooks);
         w.restore_mobs(&mut back);
@@ -435,7 +434,7 @@ fn saved_mobs_come_back_the_same() {
 #[test]
 fn saved_variants_come_back_the_same() {
     installed(here!("saved_variants_come_back_the_same"), || {
-        use server::world::save::{LevelData, PlayerData, WorldData};
+        use server::world::save::{DimensionData, LevelData};
         use vanilla_extra::skeleton::SkeletonData;
         let hooks = crate::hooks::shared();
         server::world::save::install_codecs(&hooks);
@@ -450,9 +449,8 @@ fn saved_variants_come_back_the_same() {
                 d.sheared = true;
             }
         }
-        let p = sim::player::Player::new(DVec3::ZERO, sim::player::GameMode::Survival);
-        let w = WorldData::capture("", 7, 0.0, PlayerData::capture(&p, &Default::default()), &game::Drops::new(), LevelData::default(), &mobs);
-        let w: WorldData = serde_json::from_str(&serde_json::to_string(&w).unwrap()).unwrap();
+        let w = DimensionData::capture(&game::Drops::new(), LevelData::default(), &mobs);
+        let w: DimensionData = serde_json::from_str(&serde_json::to_string(&w).unwrap()).unwrap();
         let mut back = Mobs::new(1);
         back.set_hooks(hooks);
         w.restore_mobs(&mut back);
@@ -616,7 +614,7 @@ fn jar_iron_golems_have_a_look() {
 #[test]
 fn saved_iron_golem_comes_back_the_same() {
     installed(here!("saved_iron_golem_comes_back_the_same"), || {
-        use server::world::save::{LevelData, PlayerData, WorldData};
+        use server::world::save::{DimensionData, LevelData};
         use vanilla_extra::iron_golem::IronGolem;
         let hooks = crate::hooks::shared();
         server::world::save::install_codecs(&hooks);
@@ -630,9 +628,9 @@ fn saved_iron_golem_comes_back_the_same() {
             let d = m.data_mut::<IronGolem>().expect("铁傀儡自己的字段");
             (d.player_created, d.anger.time) = (made, anger);
         }
-        let p = sim::player::Player::new(DVec3::ZERO, sim::player::GameMode::Survival);
-        let w = WorldData::capture("", 7, 0.0, PlayerData::capture(&p, &Default::default()), &game::Drops::new(), LevelData::default(), &mobs);
-        let w: WorldData = serde_json::from_str(&serde_json::to_string(&w).unwrap()).unwrap();
+        // 生物随维度的 level.json 写出，world.json 不包含生物。
+        let w = DimensionData::capture(&game::Drops::new(), LevelData::default(), &mobs);
+        let w: DimensionData = serde_json::from_str(&serde_json::to_string(&w).unwrap()).unwrap();
         let mut back = Mobs::new(1);
         back.set_hooks(hooks);
         w.restore_mobs(&mut back);
@@ -1089,7 +1087,7 @@ fn potions_too_long_to_send_are_refused() {
             p.components[0].1 = o.into_vec().into();
             server::stack::read(&p)
         };
-        let small = packet(10).expect("短的照收").stack.expect("是一个药水");
+        let small = packet(10).expect("短的照收").expect("是一个药水");
         assert_eq!(modapi::PotionContents::of(&small).map(|c| c.custom_effects.len()), Some(10));
         assert!(packet(20_000).is_err(), "写成长的有几十万个字");
     });
@@ -1161,13 +1159,13 @@ fn others_see_a_tipped_arrow() {
     type Seen = (Option<(DVec3, i32, bool)>, Vec<(DVec3, [f32; 3])>);
     fn look(p: &mut Party, who: &str, born: i32) -> Seen {
         let r = p.client(who);
-        let shot = r.c.replica.entities.shots().iter().find_map(|s| s.arrow.map(|a| (s.pos, a.color, a.in_ground)));
+        let shot = r.c.replica.entities.shots().iter().find_map(|s| s.arrow.as_ref().map(|a| (s.pos, a.color, a.in_ground)));
         let fresh = r.fx.world.fx.iter().filter(|(id, x)| id.as_str() == "minecraft:entity_effect" && x.age == born).map(|(_, x)| (x.pos, x.color)).collect();
         (shot, fresh)
     }
     /// 这个人那边的箭还要抖几刻；看不见箭是 None。
     fn shake_of(p: &mut Party, who: &str) -> Option<u8> {
-        p.client(who).c.replica.entities.shots().iter().find_map(|s| s.arrow).map(|a| a.shake)
+        p.client(who).c.replica.entities.shots().iter().find_map(|s| s.arrow.as_ref()).map(|a| a.shake)
     }
 
     installed(here!("others_see_a_tipped_arrow"), || {
@@ -1189,12 +1187,12 @@ fn others_see_a_tipped_arrow() {
             let tipped = ammo.name() == "tipped_arrow";
             p.there("Alice", |g| {
                 g.mobs.shots.clear();
-                g.inv.items = [None; 36];
-                (g.inv.items[0], g.inv.items[9], g.inv.selected) = (sim::item::Stack::named("bow", 1), Some(ammo), 0);
+                g.inv.items = [const { None }; 36];
+                (g.inv.items[0], g.inv.items[9], g.inv.selected) = (sim::item::Stack::named("bow", 1), Some(ammo.clone()), 0);
             });
             p.wait("Alice 手里有弓、包里有箭，上一支没了", |p| {
                 let inv = &p.client("Alice").c.game.inv;
-                let ready = inv.selected_stack().is_some_and(|s| s.name() == "bow") && inv.items[9] == Some(ammo);
+                let ready = inv.selected_stack().is_some_and(|s| s.name() == "bow") && inv.items[9].as_ref() == Some(&ammo);
                 // 上一支冒的粒子也散完了
                 let quiet = |r: &crate::scenario_remote_world::Remote| r.c.replica.entities.shots().is_empty() && !r.fx.world.fx.iter().any(|(id, _)| id.as_str() == "minecraft:entity_effect");
                 ready && BOTH.iter().all(|who| quiet(p.client(who)))
@@ -1296,7 +1294,7 @@ fn others_see_a_tipped_arrow() {
             if tipped {
                 continue;
             }
-            let stuck = p.there("Alice", |g| g.mobs.shots[0]);
+            let stuck = p.there("Alice", |g| g.mobs.shots[0].clone());
             p.tp("Bob", 1000);
             p.wait("Bob 看不见箭了", |p| shake_of(p, "Bob").is_none());
             // 路上花的刻数说不准，箭扎满 1200 刻会消失：换回走以前的样子
@@ -1318,7 +1316,7 @@ fn others_see_a_tipped_arrow() {
                     break;
                 }
             }
-            assert!(p.client("Bob").c.replica.entities.shots()[0].arrow.is_some_and(|a| a.in_ground), "前提：看见的是扎着的");
+            assert!(p.client("Bob").c.replica.entities.shots()[0].arrow.as_ref().is_some_and(|a| a.in_ground), "前提：看见的是扎着的");
             p.tp("Bob", 4);
         }
     });

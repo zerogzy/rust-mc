@@ -1203,7 +1203,7 @@ mod level_events {
                 let w = l.world.as_ref().expect("存档里应有 world.json");
                 let mut lv = Level::new(w.seed as u64);
                 lv.set_hooks(hooks);
-                w.level.restore(&mut lv, &l.edits);
+                w.overworld.level.restore(&mut lv, &l.edits);
                 *lv.attachments.get_data(k)
             };
             o.save = Some(l.save);

@@ -35,7 +35,7 @@ pub const HOME: u8 = 1;
 pub const IDLE: u8 = 2;
 
 /// 管子里走着的一件东西（不含物品本身）。
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Hash, Serialize, Deserialize)]
 pub struct Transit {
     #[serde(default)]
     pub progress: i32,

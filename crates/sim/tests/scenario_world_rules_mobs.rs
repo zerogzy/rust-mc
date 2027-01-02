@@ -318,6 +318,28 @@ fn peaceful_removes_monsters() {
     assert!(cow, "和平难度过 2 刻，牛应还在");
 }
 
+// 补充（level-set / 没人的世界停下来）：没有玩家的世界里，强制加载的区块里的怪物不因为离玩家远而消失
+// （`Mob.checkDespawn` 找不到最近的玩家就不管）
+#[test]
+fn monsters_stay_in_forced_chunks_without_players() {
+    let after = |alone: bool| {
+        let (mut g, _rules) = game(false);
+        let pos = DVec3::new(8.5, 66.0, 8.5);
+        let id = g.mobs.spawn(ghoul(), pos, false, false);
+        g.lv.forceloads.insert((0, 0));
+        // 同一只怪物：有一个玩家在 1000 格外，和一个玩家都没有
+        g.player.pos = DVec3::new(1000.5, 64.0, 8.5);
+        let env = g.env();
+        for _ in 0..20 {
+            g.lv.brief_mobs(&mut g.mobs);
+            if alone { g.mobs.tick_forced(&g.world, &env) } else { g.mobs.tick_all(&g.world, &[env]) }
+        }
+        g.mobs.get(id).map(|m| m.pos.y < pos.y)
+    };
+    assert_eq!(after(false), None, "对照：玩家在 1000 格外，怪物应消失");
+    assert_eq!(after(true), Some(true), "没有玩家时怪物应还在，而且往下掉了");
+}
+
 // ---------------- mob_drops ----------------
 
 /// 放一头牛，过 1 刻（规则抄给生物），玩家杀死它，返回掉出来的东西的名字。

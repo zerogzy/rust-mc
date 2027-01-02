@@ -164,7 +164,7 @@ fn mb_lines(g: &mut Gui, seen: &BlockEntities, p: IVec3, id: BlockId, held: Opti
         Mb::Shelf if here.y >= 1 => {
             let i = sim::tech::crates::crate_index(here);
             match seen.get(m).and_then(|b| b.items.get(i).cloned().flatten()) {
-                Some(s) if !s.title.is_empty() => vec![plain(s.title.as_str().to_string())],
+                Some(s) if !s.title().is_empty() => vec![plain(s.title().as_str().to_string())],
                 _ => Vec::new(),
             }
         }

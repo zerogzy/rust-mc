@@ -1,6 +1,7 @@
 //! 选址：一个区块是不是某个结构集的起点（`StructurePlacement`、`ChunkGeneratorStructureState`），
 //! 起点上挑哪个结构（`ChunkGenerator.createStructures`）。
 
+use crate::coded::StructureKind;
 use crate::geom::{BlockPos, ChunkPos};
 use crate::json::*;
 use crate::random::LegacyRandom;
@@ -14,7 +15,7 @@ use std::sync::{Arc, OnceLock};
 
 #[derive(Debug)]
 pub struct StructureSet {
-    /// (结构, 权重)，次序照文件。写死在代码里的结构也在里面，但 [`StructureData::structure`] 查不到它们。
+    /// (结构, 权重)，次序照文件。写死在代码里的结构也在里面，还不认识的种类 [`StructureData::kind`] 查不到。
     pub structures: Vec<(Arc<str>, i32)>,
     pub placement: StructurePlacement,
 }
@@ -268,18 +269,24 @@ impl<'a> ChunkGeneratorStructureState<'a> {
 
     /// 在起点区块上照权重挑一个能生成的结构；不是起点、或者一个都不行时 `None`。
     /// 原版在这之前先看这个集里的结构有没有哪个已经在这个区块生成过（别的结构集也可能放它），有就跳过；那由调用方查。
-    /// 挑中写死在代码里的结构时也是 `None`：它行不行这里不知道，不能接着挑别的。
+    /// 挑中还不认识的种类（[`StructureData::kind`] 查不到）时也是 `None`：它行不行这里不知道，不能接着挑别的。
     pub fn create_structure(&self, set: &str, chunk: ChunkPos) -> Option<(Arc<str>, StructureStart)> {
+        self.pick(set, chunk, |s| s.generate(self.data, self.terrain, self.seed, chunk, &|b| s.biomes().contains(b)))
+    }
+
+    /// [`Self::create_structure`] 挑中的是哪个结构，不拼片。
+    pub fn structure_at(&self, set: &str, chunk: ChunkPos) -> Option<Arc<str>> {
+        self.pick(set, chunk, |s| s.check(self.data, self.terrain, self.seed, chunk, &|b| s.biomes().contains(b)).then_some(())).map(|(name, ())| name)
+    }
+
+    /// 照权重一个个抽，`generate` 第一个给出结果的算数。
+    fn pick<T>(&self, set: &str, chunk: ChunkPos, generate: impl Fn(StructureKind) -> Option<T>) -> Option<(Arc<str>, T)> {
         if !self.is_structure_chunk(set, chunk) {
             return None;
         }
         let mut options = self.data.structure_set(set)?.structures.clone();
-        let generate = |name: &Arc<str>| {
-            let s = self.data.structure(name)?;
-            Some((name.clone(), s.generate(self.data, self.terrain, self.seed, chunk, &|b| s.biomes.contains(b))?))
-        };
         if let [(only, _)] = &options[..] {
-            return generate(only);
+            return Some((only.clone(), generate(self.data.kind(only)?)?));
         }
         let mut random = LegacyRandom::large_feature(self.seed, chunk.x, chunk.z);
         let mut total: i32 = options.iter().map(|(_, w)| w).sum();
@@ -290,9 +297,8 @@ impl<'a> ChunkGeneratorStructureState<'a> {
                 n < 0
             })?;
             let (name, weight) = options.remove(i);
-            self.data.structure(&name)?;
-            if let Some(found) = generate(&name) {
-                return Some(found);
+            if let Some(found) = generate(self.data.kind(&name)?) {
+                return Some((name, found));
             }
             total -= weight;
         }

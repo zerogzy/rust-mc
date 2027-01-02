@@ -13,6 +13,7 @@ mod classes;
 mod config;
 mod context;
 mod event;
+mod handle;
 mod item;
 pub mod java_home;
 mod menu;

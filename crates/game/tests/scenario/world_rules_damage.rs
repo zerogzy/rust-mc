@@ -102,7 +102,7 @@ fn tick(g: &mut Game, w: &mut Flat) {
     let alive = g.player.alive();
     g.body_tick(w, Keys::default(), &Options::default(), alive, None);
     g.drops.tick(&*w, &g.player, alive, &mut g.inv, &mut g.lv, false);
-    settle_death(&mut g.player, &mut g.inv, &mut g.lv);
+    settle_death(&mut g.player, &mut g.inv, &*w, &mut g.lv);
     g.ticks += 1;
     g.pass_time();
 }

@@ -573,6 +573,183 @@ fn place_structure() {
     assert_eq!(g.mob_count(), 0, "ws:plain 不带生物");
 }
 
+/// 能力 vanilla-coded-structures / 需求「放写死的结构」/ 场景「放一条沉船」
+///
+/// 两种结构照原版 `PlaceCommand` 放、不查群系，所以位置随便给；方块落在哪个高度由生成出来的地形定。
+#[test]
+fn place_shipwreck_and_buried_treasure() {
+    let data = PACKED.structure_data().expect("前提：地形读了结构数据");
+    for id in ["minecraft:shipwreck", "minecraft:buried_treasure"] {
+        assert!(data.all_structure_ids().contains(&id), "前提：注册表里有官方的 {id}");
+    }
+    let pos = IVec3::new(2005, 90, -2995);
+    // 写进世界、带战利品表的方块实体：(位置, 表)
+    let loot = |g: &Game| -> Vec<(IVec3, String)> {
+        let entities = &g.game.host.game.lv.entities;
+        g.world.written.keys().filter_map(|p| Some((*p, entities.get(p)?.loot.as_ref()?.0.clone()))).collect()
+    };
+    let place = |g: &mut Game, id: &str| {
+        let line = format!("place structure {id} {} {} {}", pos.x, pos.y, pos.z);
+        assert_eq!(g.ok(&line), (1, vec![format!("commands.place.structure.success({id}, {}, {}, {})", pos.x, pos.y, pos.z)]), "{line}");
+    };
+
+    let mut g = Game::new();
+    place(&mut g, "minecraft:shipwreck");
+    let planks = g.world.written.values().filter(|&&id| world::name_of(id).to_string().contains("_planks")).count();
+    assert!(planks > 0, "世界里该有船的木板");
+    let boxes = loot(&g);
+    assert!(!boxes.is_empty(), "该有带战利品表的箱子");
+    for (p, table) in boxes {
+        assert!(is(g.block(p), "chest"), "{p} 带战利品表的该是箱子，实际是 {}", world::name_of(g.block(p)));
+        assert!(table.starts_with("minecraft:chests/shipwreck_"), "{p} 的战利品表 {table}");
+    }
+
+    let mut g = Game::new();
+    place(&mut g, "minecraft:buried_treasure");
+    let column = ((pos.x >> 4) * 16 + 9, (pos.z >> 4) * 16 + 9);
+    let boxes = loot(&g);
+    assert_eq!(boxes.len(), 1, "宝藏只有一个箱子：{boxes:?}");
+    let (p, table) = &boxes[0];
+    assert_eq!((p.x, p.z), column, "箱子在那个区块的 (9, 9) 那一列");
+    assert!(is(g.block(*p), "chest"), "{p} 该是箱子");
+    assert_eq!(table, "minecraft:chests/buried_treasure");
+}
+
+/// vanilla-coded-structures「放写死的结构」，D3/D4 的沉船战利品抽取次序。
+#[test]
+fn place_shipwreck_rolls_template_chest_before_marker() {
+    const COMMAND_SEED: u64 = 12345;
+    let mut g = Game::new();
+    g.game.host.game.lv = Level::new(COMMAND_SEED);
+    let mut expected = Level::new(COMMAND_SEED);
+    // 结构导出 loot.txt 的 shipwreck@11,10 只有一个补给箱。先为模板箱子取种子，再由补给标记覆盖。
+    let mut draw = || i64::from(expected.random()) << 32 | i64::from(expected.random());
+    let _template_seed = draw();
+    let marker_seed = draw();
+
+    g.ok("place structure minecraft:shipwreck 176 90 160");
+
+    let lv = &mut g.game.host.game.lv;
+    let mut chests = g.world.written.keys().filter(|&&p| is(g.world.block(p), "chest"));
+    let chest = chests.next().expect("沉船该有一个补给箱");
+    assert!(chests.next().is_none(), "沉船只该有一个箱子");
+    let (table, seed) = lv.entities.get(chest).and_then(|entity| entity.loot.as_ref()).expect("补给箱该有战利品数据");
+    assert_eq!(table, "minecraft:chests/shipwreck_supply");
+    assert_eq!(*seed, marker_seed, "补给箱用第二次抽取的种子");
+    assert_eq!(lv.random(), expected.random(), "命令随机源随后应到第三次抽取");
+}
+
+#[test]
+fn place_shipwreck_finishes_markers_before_next_chunk() {
+    // 原版导出的 (-9,35) 船，第一列一个补给箱，下一列两个箱子。
+    let mut g = Game::new();
+    g.game.host.game.lv = Level::new(12345);
+    let mut expected = Level::new(12345);
+    let mut draw = || i64::from(expected.random()) << 32 | i64::from(expected.random());
+    let rolls: [i64; 6] = std::array::from_fn(|_| draw());
+    g.ok("place structure minecraft:shipwreck -144 90 560");
+    let lv = &mut g.game.host.game.lv;
+    let seed = |p| lv.entities.get(&p).and_then(|d| d.loot.as_ref()).expect("原版箱子").1;
+    assert_eq!(seed(IVec3::new(-140, 53, 568)), rolls[1]);
+    assert_eq!(seed(IVec3::new(-142, 50, 584)), rolls[4]);
+    assert_eq!(seed(IVec3::new(-141, 53, 577)), rolls[5]);
+    assert_eq!(lv.random(), expected.random());
+}
+
+/// 能力 vanilla-coded-structures / 需求「放写死的结构」/ 场景「搁浅沉船的命令随机数」
+#[test]
+fn place_beached_shipwreck_draws_before_loot_only_when_loaded() {
+    const COMMAND: &str = "place structure minecraft:shipwreck_beached 80 90 2496";
+    let mut g = Game::new();
+    g.game.host.game.lv = Level::new(SEED as u64);
+    g.world.unloaded.insert((5, 157));
+    assert_eq!(g.fail_key(COMMAND), "argument.pos.unloaded", "船尾所在区块没加载时应拒绝放置");
+    let mut expected = Level::new(SEED as u64);
+    assert_eq!(g.game.host.game.lv.random(), expected.random(), "放置失败时不应抽取随机数");
+
+    g.world.unloaded.clear();
+    g.game.host.game.lv = Level::new(SEED as u64);
+    // 搁浅下沉先抽一次，随后每个区块先抽模板箱子，再抽战利品标记。
+    let mut expected = Level::new(SEED as u64);
+    expected.random();
+    let rolls: [i64; 6] = std::array::from_fn(|_| i64::from(expected.random()) << 32 | i64::from(expected.random()));
+    assert_eq!(g.ok(COMMAND).0, 1, "两个区块都加载后应放下搁浅沉船");
+    assert_eq!(g.count("chest"), 3, "搁浅沉船应有三个箱子");
+
+    let lv = &mut g.game.host.game.lv;
+    // 箱子的水平坐标来自原版导出的 loot.txt，高度由地形决定。
+    for (x, z, table, roll) in [
+        (84, 2504, "minecraft:chests/shipwreck_supply", 1),
+        (85, 2514, "minecraft:chests/shipwreck_map", 4),
+        (86, 2520, "minecraft:chests/shipwreck_treasure", 5),
+    ] {
+        let p = g.world.written.iter().find_map(|(p, &id)| ((p.x, p.z) == (x, z) && is(id, "chest")).then_some(p));
+        let p = p.unwrap_or_else(|| panic!("坐标 ({x}, {z}) 应有箱子"));
+        let (actual_table, seed) = lv.entities.get(p).and_then(|entity| entity.loot.as_ref()).expect("箱子应带战利品数据");
+        assert_eq!(actual_table, table, "箱子 {p} 的战利品表应和原版导出一致");
+        assert_eq!(*seed, rolls[roll], "箱子 {p} 应使用对应标记抽取的种子");
+    }
+    assert_eq!(lv.random(), expected.random(), "放置应先抽一次下沉随机数，再抽六个长整数");
+}
+
+/// 能力 vanilla-coded-structures / 需求「放写死的结构」/ 场景「模板越界写入未加载区块」
+#[test]
+fn place_shipwreck_rejects_unloaded_chest_outside_template_bounds() {
+    // gzip 压缩的模板 NBT：size 为 [1, 1, 1]，唯一的方块是在 [0, 0, 16] 的带空 NBT 的箱子。
+    let template: &[u8] = &[
+        0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0a, 0x35, 0x8c, 0xbb, 0x0e, 0xc2, 0x30,
+        0x10, 0x04, 0x07, 0x39, 0x3c, 0x6c, 0x0a, 0x28, 0xf8, 0x1a, 0xea, 0xd4, 0x94, 0xf4, 0x17, 0xeb,
+        0x10, 0x16, 0x89, 0x1d, 0xc5, 0x57, 0xf1, 0xf5, 0xc8, 0x48, 0x5e, 0x69, 0x8b, 0xd1, 0xac, 0x36,
+        0x80, 0xe3, 0x3c, 0x8a, 0xc9, 0x53, 0xb7, 0x9a, 0x4a, 0x86, 0x1b, 0x9e, 0xa1, 0xa6, 0xaf, 0x3a,
+        0x9a, 0x84, 0x5d, 0xaf, 0xe7, 0xb8, 0xca, 0xac, 0x66, 0x1a, 0x1a, 0x9e, 0x18, 0x1e, 0xb2, 0x28,
+        0x97, 0x25, 0x65, 0x8d, 0x9b, 0xbc, 0xec, 0x1e, 0xdf, 0x5a, 0x0d, 0xcf, 0x61, 0x9a, 0x4b, 0xfc,
+        0xd4, 0xff, 0xcc, 0xe3, 0xd6, 0x52, 0xfb, 0x59, 0xcf, 0xd5, 0xb1, 0xaf, 0x26, 0xa6, 0x0d, 0x02,
+        0x2e, 0x4f, 0x06, 0xfc, 0x00, 0x5b, 0xfd, 0x22, 0x81, 0x8f, 0x00, 0x00, 0x00,
+    ];
+    let pack = modtest::testgen::Pack::new().file("data/minecraft/structure/shipwreck/rightsideup_full_degraded.nbt", template);
+    let packs = [PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../world/tests/data/structures-pack")), pack.write()];
+    let r = Registry::builtin();
+    let stem = PACKED.stem().clone();
+    let ctx = GeneratorContext {
+        seed: SEED,
+        settings: &stem.settings,
+        dimension: &stem.dimension,
+        jar: Some(JAR.as_path()),
+        bare: &[],
+        generated: &Generated::default(),
+        table: None,
+        biome_tags: &r.biome_tags,
+        packs: &packs,
+    };
+    let terrain = r.create(PACKED.preset(), stem.clone(), &ctx).expect("应建成带替换模板的地形");
+    let pos = IVec3::new(80, 90, 2496);
+    let placed = terrain.generator().place_structure("minecraft:shipwreck_beached", pos.to_array()).expect("前提：生成器应读到替换模板");
+    let source = chunk_of(pos);
+    let is_in_source = |p| chunk_of(IVec3::from_array(p)) == source;
+    assert!(is_in_source(placed.min) && is_in_source(placed.max), "前提：声明的范围只覆盖起点区块");
+    let chest = IVec3::from_array(placed.entities.first().expect("前提：替换模板应带箱子数据").pos);
+    let neighbor = chunk_of(chest);
+    assert_eq!(neighbor, (5, 157), "前提：实际箱子落在相邻区块");
+    assert!(placed.blocks.iter().any(|&(p, id)| p == chest.to_array() && is(id, "chest")), "前提：生成器应写入越界的箱子");
+
+    let mut g = Game::with(Some(Arc::new(terrain)));
+    g.game.host.game.lv = Level::new(SEED as u64);
+    let chest_id = block("chest");
+    g.world.written.insert(chest, chest_id);
+    let mut items = vec![None; sim::level::slot_count(chest_id)];
+    items[0] = Some(Stack::new(STONE, 7));
+    g.game.host.game.lv.entities.insert(chest, sim::level::BlockEntity { items: items.clone(), ..Default::default() });
+    g.world.unloaded.insert(neighbor);
+
+    let outcome = g.run("place structure minecraft:shipwreck_beached 80 90 2496");
+    let entity = g.game.host.game.lv.entities.get(&chest).expect("原有箱子的方块实体应保留");
+    assert_eq!(entity.items, items, "拒绝放置前不应清空或替换未加载箱子的物品栏");
+    assert_eq!(outcome.error.as_ref().and_then(|e| e.key()), Some("argument.pos.unloaded"), "实际写入的区块没加载时应拒绝放置");
+    assert!(outcome.results.iter().all(|r| !r.0), "拒绝放置时不应报告成功");
+    assert_eq!(g.world.written, HashMap::from([(chest, chest_id)]), "拒绝放置时不应改动方块");
+    assert_eq!(g.game.host.game.lv.random(), Level::new(SEED as u64).random(), "实际写入的区块没加载时不应抽取随机数");
+}
+
 /// 能力 vanilla-structures / 需求「放结构的命令」/ 场景「从模板池拼」
 ///
 /// 池 `ws:hut`、中心片里叫 `ws:hut_door` 的接口对到给的位置上（照原版落在低一格的地方，那一格是接口的 `final_state` 圆石），往外接出小间。

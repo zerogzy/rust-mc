@@ -2,7 +2,8 @@
 
 use crate::menu::{Fx, PackMenu, prepare};
 use crate::net::{self, Ask, Tell, View};
-use crate::packs::{self as bp, Look, Packs, Saved, Store, StoreKey};
+use crate::packs::{self as bp, Look, Packs, Store, StoreKey};
+use modapi::NetworkStack;
 use crate::work::{self, Where};
 use modapi::building::sim::level::Event;
 use modapi::payload::{RegisterPayloads, of};
@@ -101,7 +102,7 @@ impl Host {
         }
         prepare(&mut lv, pack);
         lv.refresh_look(pack);
-        let view = Box::new(View::new(at, pack, Saved(s), &lv, cx.items, creative(cx)));
+        let view = Box::new(View::new(at, pack, NetworkStack(s), &lv, cx.items, creative(cx)));
         session.lock().open = Some(Opened { menu: PackMenu::new(at, pack), sent: Some(view.clone()), seq: 0, told: 0 });
         self.tell.reply(Tell::Open(view));
         self.publish(&mut lv);
@@ -136,7 +137,7 @@ impl Host {
         prepare(lv, pack);
         lv.refresh_look(pack);
         let Some(item) = item else { return };
-        let view = Box::new(View::new(at, pack, Saved(item), lv, cx.items, creative(cx)));
+        let view = Box::new(View::new(at, pack, NetworkStack(item), lv, cx.items, creative(cx)));
         if o.seq != o.told || o.sent.as_ref() != Some(&view) {
             o.told = o.seq;
             o.sent = Some(view.clone());
@@ -255,8 +256,13 @@ fn throw(s: modapi::Stack, cx: &mut EditCx) {
 pub fn register(r: &mut Registrar, on_tell: impl Fn(Tell) + Send + Sync + 'static) -> (Host, Payload<Ask>) {
     let store = r.attachment("backpacks", AttachmentType::builder(Store::default).serialize().build());
     let session = r.attachment("session", AttachmentType::builder(Session::default).build());
+    // 同一界面的较新全量视图包含前面各次操作的结果。开关界面和其他通知仍按顺序逐条送。
+    let tell = r.payloads("1").split().supersedes(|old, new| {
+        matches!((old.downcast_ref::<Tell>(), new.downcast_ref::<Tell>()),
+            (Some(Tell::View { seq: a, view: x }), Some(Tell::View { seq: b, view: y }))
+                if b >= a && x.at == y.at && x.pack == y.pack)
+    }).play_to_client("tell", of(net::write, net::read), on_tell);
     let mut p = r.payloads("1");
-    let tell = p.play_to_client("tell", of(net::write, net::read), on_tell);
     let host = Host { store, session, tell };
     let h = host.clone();
     let ask = p.play_to_server("ask", of(net::write, net::read), move |a: Ask, _, ctx| {

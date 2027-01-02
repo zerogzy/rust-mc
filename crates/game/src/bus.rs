@@ -6,8 +6,9 @@ use crate::drops::Drops;
 use crate::inventory::Inventory;
 use sim::commands::{Done, Hit, Trigger};
 use sim::enchantment_helper::on_item;
+use sim::experience::Gain;
 use sim::hooks::command::Text;
-use sim::hooks::{Actor, Cancel, Cmd, EditCx, Event, PlayerItems};
+use sim::hooks::{Actor, Cancel, Cmd, EditCx, Event, Living, LivingExperienceDrop, PlayerItems};
 use sim::item::{Slot, Stack};
 use sim::level::{Event as Ev, Level};
 use sim::mob::monster::EquipmentSlot;
@@ -58,7 +59,7 @@ pub fn edits_now(from: usize, p: &mut Player, inv: &mut Inventory, w: &mut impl 
 /// 玩家死着时命令照常执行在他身上；执行任何命令之前、每条扣血之后先 [`settle_death`]，命令看到的是已经掉空的物品栏
 /// （vanilla-parity design.md D3）。
 pub fn apply(cmds: Vec<Cmd>, p: &mut Player, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level, note: &mut Option<Text>) {
-    settle_death(p, inv, lv);
+    settle_death(p, inv, &*w, lv);
     let mut blocks = Vec::new();
     for c in cmds {
         if !c.for_player() {
@@ -80,11 +81,11 @@ pub fn apply(cmds: Vec<Cmd>, p: &mut Player, inv: &mut Inventory, w: &mut impl E
             }
             Cmd::Damage(d) if d > 0.0 => {
                 p.hurt_in(&Sight(&*w), sim::vitals::Cause::Magic, d);
-                settle_death(p, inv, lv);
+                settle_death(p, inv, &*w, lv);
             }
             Cmd::Hurt { cause, amount } if amount > 0.0 => {
                 p.hurt_in(&Sight(&*w), cause, amount);
-                settle_death(p, inv, lv);
+                settle_death(p, inv, &*w, lv);
             }
             Cmd::Fire(secs) if secs > 0 => p.ignite(secs.saturating_mul(20)),
             Cmd::Potion(e, ticks, amp) => p.affect(e, ticks, amp),
@@ -212,7 +213,8 @@ pub fn spawn_at(p: &Player, item: sim::item::Stack, count: i32, dy: f32, lv: &mu
 /// 玩家已经死了、物品栏还没掉过时，把物品栏每一格（主栏、盔甲、副手、鼠标上拿着的、合成格、模组加的格子）取出来，
 /// 每一叠交一个 `Event::Scatter` 掉出去，并记下"掉过了"（照 26.3 `ServerPlayer.die` 当场 `dropAllDeathLoot`，
 /// openspec 变更 vanilla-parity 的 design.md D3）。活着或已经掉过时什么也不做。旁观者不掉（`die` 里 `!isSpectator()`）。
-pub fn settle_death(p: &mut Player, inv: &mut Inventory, lv: &mut Level) {
+/// 东西掉完再在脚下给经验（experience-orbs design.md D6）。
+pub fn settle_death(p: &mut Player, inv: &mut Inventory, w: &impl EditWorld, lv: &mut Level) {
     if p.alive() || inv.death_dropped {
         return;
     }
@@ -228,12 +230,20 @@ pub fn settle_death(p: &mut Player, inv: &mut Inventory, lv: &mut Level) {
     let enchantments = lv.enchantments.clone();
     let vanishes = |s: &sim::item::Stack| on_item(s, &enchantments, EquipmentSlot::MainHand).iter().any(|h| h.enchantment.works.prevent_equipment_drop);
     for s in inv.items.iter_mut().chain([&mut inv.offhand]).chain(&mut inv.armor).chain(&mut inv.extra.slots) {
-        *s = s.filter(|s| !vanishes(s));
+        *s = s.clone().filter(|s| !vanishes(s));
     }
     // 顺序照 `Inventory.dropAll`：主栏，再按 `EquipmentSlot` 副手、盔甲（脚到头）；原版不在这里掉的排在最后
     let all = inv.items.iter_mut().chain([&mut inv.offhand]).chain(&mut inv.armor).chain([&mut inv.carried]).chain(&mut inv.craft).chain(&mut inv.extra.slots);
     for stack in all.filter_map(Option::take) {
         lv.events.push(Ev::Scatter { pos, stack });
+    }
+    // Player.getBaseExperienceReward；玩家总是给（`isAlwaysExperienceDropper`），不看谁打死的、不看规则 `mob_drops`
+    let original = p.xp.level.saturating_mul(7).min(100);
+    let who = actor(p, inv);
+    let mut ev = LivingExperienceDrop { entity: Living::Player(&who), attacking_player: None, original, amount: original, cancel: false };
+    if !fire::<LivingExperienceDrop>(lv, w, &mut ev) && ev.amount > 0 {
+        // 本刻的世界事件可能已结算完，死亡当场生成，不能等下一次 settle。
+        lv.award(w, p.pos, ev.amount);
     }
 }
 
@@ -363,6 +373,27 @@ pub fn pickup_pre(lv: &mut Level, w: &impl EditWorld, p: &Player, inv: &Inventor
     let mut ev = sim::hooks::ItemEntityPickupPre { actor: &who, stack: stack.clone(), pickup_delay, can_pickup: sim::hooks::TriState::Default };
     fire::<sim::hooks::ItemEntityPickupPre>(lv, w, &mut ev);
     (ev.can_pickup, ev.stack.count.min(stack.count))
+}
+
+/// 给玩家经验，先问 `XpChange`、`LevelChange`（experience-orbs design.md D4）。
+pub fn gain(lv: &mut Level, w: &impl EditWorld, p: &mut Player, inv: &Inventory, g: Gain) {
+    use sim::hooks::{LevelChange, XpChange};
+    if !lv.hooks.has::<XpChange>() && !lv.hooks.has::<LevelChange>() {
+        return p.gain(g);
+    }
+    p.gain_asking(g, &mut |p, g| {
+        let who = actor(p, inv);
+        match g {
+            Gain::Points(amount) => {
+                let mut ev = XpChange { actor: &who, amount, cancel: false };
+                (!fire::<XpChange>(lv, w, &mut ev)).then_some(ev.amount)
+            }
+            Gain::Levels(levels) => {
+                let mut ev = LevelChange { actor: &who, levels, cancel: false };
+                (!fire::<LevelChange>(lv, w, &mut ev)).then_some(ev.levels)
+            }
+        }
+    });
 }
 
 /// 捡东西之前问模组要不要拿附近的（[`sim::hooks::NearbyItems`]）。

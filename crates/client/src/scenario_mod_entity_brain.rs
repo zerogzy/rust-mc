@@ -6,7 +6,7 @@
 //!   `B` 不随；
 //! - 保存走 `WorldData::capture` 加 `save::testkit::write`（和游戏里保存同一条路），读档走 `save::open` 加 `restore_mobs`，
 //!   放进新建的一局；世界目录是系统临时目录下的 `rmc-test-*`，测完删掉（断言失败也删）；
-//! - 旧存档：从存出来的 `world.json` 里去掉生物记录的 `Brain`；
+//! - 旧存档：从存出来的 `level.json` 里去掉生物记录的 `Brain`；
 //! - 期望值一律来自规格。
 
 use crate::inventory::Inventory;
@@ -84,20 +84,11 @@ impl TempWorld {
         t
     }
 
-    fn json(&self) -> PathBuf {
-        self.0.join(NAME).join("world.json")
-    }
-
-    fn read_json(&self) -> serde_json::Value {
-        let b = std::fs::read(self.json()).unwrap_or_else(|e| panic!("读不了 world.json：{e}"));
-        serde_json::from_slice(&b).unwrap_or_else(|e| panic!("world.json 不是 JSON：{e}"))
-    }
-
     /// 读档，放进新建的一局，还没有走刻。
     fn load(&self) -> (Game, RulesDir) {
         let (mut g, r) = game();
         let mut l = save::open(&self.0, NAME).unwrap_or_else(|e| panic!("读存档失败：{e}"));
-        l.world.as_ref().expect("存档里应有 world.json").restore_mobs(&mut g.mobs);
+        l.world.as_ref().expect("存档里应有 world.json").overworld.restore_mobs(&mut g.mobs);
         l.save.finish();
         (g, r)
     }
@@ -112,7 +103,7 @@ fn 存了再读() {
         let t = TempWorld::saved("brain-memories");
         // 写法照原版：{"memories": {全名: {"value": …, "ttl": …}}}
         let want = serde_json::json!({ "memories": { A.key().id: { "value": 7, "ttl": 100 } } });
-        assert_eq!(t.read_json()["mobs"][0]["Brain"], want, "存档里应只有能存的那条，剩余刻数一起存");
+        assert_eq!(save::testkit::level_json(&t.0, NAME)["mobs"][0]["Brain"], want, "存档里应只有能存的那条，剩余刻数一起存");
 
         let (mut g, _r) = t.load();
         // 还没走刻：读回来的原样是剩余 100 刻
@@ -131,11 +122,11 @@ fn 存了再读() {
 fn 认不得的记忆() {
     with_test_mods(concat!(module_path!(), "::认不得的记忆"), || {
         let t = TempWorld::saved("brain-unknown");
-        let mut v = t.read_json();
-        let l = v["mobs"][0]["Brain"]["memories"].as_object_mut().expect("前提：存档里应有记忆");
-        assert!(l.contains_key(A.key().id), "前提：能存的那条在存档里");
-        l.insert("rmc_test_ai:gone".into(), serde_json::json!({ "value": { "x": 1 } }));
-        std::fs::write(t.json(), v.to_string()).unwrap_or_else(|e| panic!("写不了 world.json：{e}"));
+        save::testkit::edit_level(&t.0, NAME, |v| {
+            let l = v["mobs"][0]["Brain"]["memories"].as_object_mut().expect("前提：存档里应有记忆");
+            assert!(l.contains_key(A.key().id), "前提：能存的那条在存档里");
+            l.insert("rmc_test_ai:gone".into(), serde_json::json!({ "value": { "x": 1 } }));
+        });
 
         let (mut g, _r) = t.load();
         step(&mut g);
@@ -149,10 +140,10 @@ fn 认不得的记忆() {
 fn 旧存档的生物() {
     with_test_mods(concat!(module_path!(), "::旧存档的生物"), || {
         let t = TempWorld::saved("brain-old");
-        let mut v = t.read_json();
-        let m = v["mobs"][0].as_object_mut().expect("前提：存档里应有这只生物的记录");
-        assert!(m.remove("Brain").is_some(), "前提：新存档的生物记录里有 Brain");
-        std::fs::write(t.json(), v.to_string()).unwrap_or_else(|e| panic!("写不了 world.json：{e}"));
+        save::testkit::edit_level(&t.0, NAME, |v| {
+            let m = v["mobs"][0].as_object_mut().expect("前提：存档里应有这只生物的记录");
+            assert!(m.remove("Brain").is_some(), "前提：新存档的生物记录里有 Brain");
+        });
 
         let (mut g, _r) = t.load();
         assert_eq!(only(&g).save_ext().brain, None, "读回来应没有记忆");

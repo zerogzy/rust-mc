@@ -176,7 +176,7 @@ const DATA: &str = "minecraft:custom_data";
 const IMAGE: &str = "refurbished_furniture:door_mat";
 
 fn read(s: &Stack, key: &str) -> Option<String> {
-    match patch(&s.comps).get(DATA)?.as_ref()?.as_compound()?.get(key)? {
+    match patch(s.comps()).get(DATA)?.as_ref()?.as_compound()?.get(key)? {
         Nbt::String(v) => Some(v.clone()),
         _ => None,
     }
@@ -184,7 +184,7 @@ fn read(s: &Stack, key: &str) -> Option<String> {
 
 /// 写在物品上；`custom_data` 里别人的不动。
 fn write(s: &mut Stack, key: &str, value: String) {
-    let mut data = patch(&s.comps).get(DATA).and_then(|t| t.as_ref()?.as_compound()).cloned().unwrap_or_default();
+    let mut data = patch(s.comps()).get(DATA).and_then(|t| t.as_ref()?.as_compound()).cloned().unwrap_or_default();
     data.insert(key.into(), Nbt::String(value));
     let more: Patch = [(DATA.to_string(), Some(Nbt::Compound(data)))].into();
     apply(s, &more);
@@ -193,12 +193,18 @@ fn write(s: &mut Stack, key: &str, value: String) {
 /// 包成一个包裹。
 pub fn wrap(p: &Parcel) -> Slot {
     let mut s = Stack::named("refurbished_furniture:package", 1)?;
-    write(&mut s, PARCEL, serde_json::to_string(p).ok()?);
+    write(&mut s, PARCEL, serde_json::json!({"from": p.from, "note": p.note}).to_string());
+    s.set_contents(p.items.0.iter().cloned().map(Some).collect());
     Some(s)
 }
 
 pub fn unwrap(s: &Stack) -> Option<Parcel> {
-    serde_json::from_str(&read(s, PARCEL)?).ok()
+    let mut p: Parcel = serde_json::from_str(&read(s, PARCEL)?).ok()?;
+    // 旧包裹仍从附言旁读出物品，新包裹随容器组件传输。
+    if !s.contents().is_empty() {
+        p.items = SavedStacks(s.contents().iter().flatten().cloned().collect());
+    }
+    Some(p)
 }
 
 /// 拆包裹：里面的东西都掉出来。

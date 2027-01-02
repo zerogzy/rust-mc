@@ -16,7 +16,7 @@ impl crate::Game {
             this = Being::player(p);
             (this.riding, this.below) = (self.ride.is_some() || self.seat.is_some(), Some(p.block_on(&*w, 0.500_001)));
         }
-        let (gear, alive) = (*p.vitals.worn.gear(), p.alive());
+        let (gear, alive) = (p.vitals.worn.gear().clone(), p.alive());
         let did = self.gear.ground.step(&gear, &list, alive, p.pos, p.on_ground, this, &mut || p.vitals.rand());
         p.vitals.worn.list = list;
         let me = owner(self.id, p);

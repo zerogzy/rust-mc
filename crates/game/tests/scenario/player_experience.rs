@@ -138,3 +138,98 @@ fn 重生后升级照样响() {
     assert!((101..=200).contains(&p.0.player.tick_count), "前提：新身体过了 {} 刻", p.0.player.tick_count);
     assert_eq!(dings(&mut p), 1, "重生 150 刻以后到 20 级");
 }
+
+// ---------------- 死亡掉经验 ----------------
+
+/// 各经验球点数乘个数的总和。
+fn dropped(p: &Play) -> i32 {
+    p.0.lv.orbs.iter().map(|o| o.value * o.count).sum()
+}
+
+/// 设成 `levels` 级，从 40 格高摔死，走到死的那一刻。球应在死的地方。
+fn fall_to_death(p: &mut Play, levels: i32) {
+    p.ok(&format!("experience set @s {levels} levels"));
+    assert_eq!(p.0.player.xp.level, levels, "前提");
+    assert!(p.0.lv.orbs.is_empty() && p.0.player.alive(), "前提：活着，没有别的球");
+    let at = DVec3::new(0.5, 104.0, 0.5);
+    let body = &mut p.0.player;
+    (body.pos, body.old_pos, body.delta, body.on_ground, body.fall_distance) = (at, at, DVec3::ZERO, false, 0.0);
+    for _ in 0..200 {
+        p.ticks(1);
+        if !p.0.player.alive() {
+            let died = p.0.player.pos;
+            assert!(died.y < 65.0, "前提：摔在地上死的：{died}");
+            for o in &p.0.lv.orbs {
+                assert!(o.pos.distance(died) < 2.5, "球应在死的位置 {died}：{}", o.pos);
+            }
+            return;
+        }
+    }
+    panic!("200 刻没有摔死");
+}
+
+/// 清掉地上的球，重生落地。
+fn come_back(p: &mut Play) {
+    p.0.lv.orbs.clear();
+    p.0.respawn();
+    assert!(p.0.ready(&Flat) && p.0.player.alive(), "应已落地");
+}
+
+// player-experience / 玩家死亡掉经验 / 按等级掉
+#[test]
+fn 按等级掉() {
+    let mut p = Play::new();
+    fall_to_death(&mut p, 10);
+    assert_eq!(dropped(&p), 70);
+    p.ticks(5);
+    assert_eq!(dropped(&p), 70, "一次死亡只掉一次");
+    come_back(&mut p);
+    assert_eq!(p.0.player.xp.level, 0, "重生后");
+    p.ticks(100);
+
+    fall_to_death(&mut p, 30);
+    assert_eq!(dropped(&p), 100);
+    come_back(&mut p);
+    assert_eq!(p.0.player.xp.level, 0, "重生后");
+}
+
+// player-experience / 玩家死亡掉经验 / 按等级掉（需求里写的：规则 `mob_drops` 关着照掉）
+#[test]
+fn 生物掉落关着照掉() {
+    let mut p = Play::new();
+    p.ok("gamerule mob_drops false");
+    fall_to_death(&mut p, 10);
+    assert_eq!(dropped(&p), 70);
+}
+
+// player-experience / 玩家死亡掉经验 / 不掉（`keep_inventory` 开着）
+#[test]
+fn 保留物品栏时不掉() {
+    let mut p = Play::new();
+    p.ok("gamerule keep_inventory true");
+    fall_to_death(&mut p, 10);
+    p.ticks(5);
+    assert!(p.0.lv.orbs.is_empty(), "{:?}", p.0.lv.orbs);
+}
+
+// player-experience / 玩家死亡掉经验 / 不掉（0 级）
+#[test]
+fn 零级不掉() {
+    let mut p = Play::new();
+    assert!(!p.0.lv.game_rules.on(Rule::KEEP_INVENTORY), "前提：规则关着");
+    fall_to_death(&mut p, 0);
+    p.ticks(5);
+    assert!(p.0.lv.orbs.is_empty(), "{:?}", p.0.lv.orbs);
+}
+
+// player-experience / 玩家死亡掉经验 / 不掉（需求里写的：旁观）
+#[test]
+fn 旁观时不掉() {
+    let mut p = Play::new();
+    p.ten_levels();
+    p.ok("gamemode spectator @s");
+    p.ok("kill @s");
+    assert!(!p.0.player.alive(), "前提：死了");
+    p.ticks(5);
+    assert!(p.0.lv.orbs.is_empty(), "{:?}", p.0.lv.orbs);
+}

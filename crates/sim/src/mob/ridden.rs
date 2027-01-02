@@ -111,7 +111,7 @@ impl Mobs {
         m.tick_spur();
         m.wet = depth(w, m) > 0.0;
         let b = m.bbox();
-        crate::entity_inside::run(w, &b, &mut crate::entity_inside::MobInside { mobs: self, v: w.0, m });
+        crate::entity_inside::run(w, &b, &mut crate::entity_inside::MobInside { mobs: self, v: w.0, m, predicting: false });
         m.vel = DVec3::ZERO;
     }
 
@@ -125,7 +125,7 @@ impl Mobs {
         }
         let mut m = self.take(i);
         let kept = (m.health, m.death, m.hurt);
-        self.walk(&w, &mut m);
+        self.walk(&w, &mut m, true);
         (m.health, m.death, m.hurt) = kept;
         self.out = Out::default();
         self.list[i] = m;

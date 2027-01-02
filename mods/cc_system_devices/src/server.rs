@@ -286,6 +286,13 @@ pub fn register(r: &mut Registrar, on_tell: impl Fn(Tell) + Send + Sync + 'stati
         ctx.cmd(Cmd::edit(move |cx| h.ask(&a, cx)));
     });
     r.on_level_tick(host::level_tick);
+    r.on::<modapi::LevelUnload>(Prio::Normal, move |ev, _| {
+        if let Some(all) = ev.level.shared.attachments.get(computers)
+            && let Some(m) = all.lock().opened()
+        {
+            m.close_where(ev.level.dimension, |_, _| true);
+        }
+    });
     let h = host.clone();
     r.on::<PlayerTick>(Prio::Normal, move |_, ctx| {
         if ctx.has_data(Holder::Server, computers) {

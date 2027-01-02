@@ -92,12 +92,12 @@ fn 加了放得进的东西() {
 #[test]
 fn 死亡掉落() {
     for keep in [false, true] {
-        let (mut g, _) = game(&[&RINGS, &STONES]);
+        let (mut g, w) = game(&[&RINGS, &STONES]);
         g.lv.game_rules.set(sim::gamerules::Rule::KEEP_INVENTORY, keep as i32);
         g.inv.extra.slots[1] = st("stone", 3);
         g.player.hurt(Cause::Void, 99.0);
         assert!(!g.player.alive(), "前提：玩家死了");
-        game::bus::settle_death(&mut g.player, &mut g.inv, &mut g.lv);
+        game::bus::settle_death(&mut g.player, &mut g.inv, &w, &mut g.lv);
         let out: Vec<Stack> = g.lv.events.iter().filter_map(|e| if let Event::Scatter { stack, .. } = e { Some(stack.clone()) } else { None }).collect();
         let (kept, thrown) = if keep { (st("stone", 3), vec![]) } else { (None, vec![st("stone", 3).unwrap()]) };
         assert_eq!((g.inv.extra.slots[1].clone(), out), (kept, thrown), "死亡不掉落 = {keep}");

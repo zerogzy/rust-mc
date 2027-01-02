@@ -4,7 +4,7 @@
 use glam::{DVec3, IVec3};
 use world::BlockId;
 
-use crate::item::{Slot, Stack};
+use crate::item::Stack;
 use crate::level::Event;
 use crate::place::{DOWN, Edits, N, S, UP, W, withb};
 use crate::uses::Hand;
@@ -23,11 +23,6 @@ pub fn targeted(side: usize, hit: DVec3) -> usize {
     (u * 3.0).floor().clamp(0.0, 2.0) as usize + if v < 0.33 { 6 } else if v < 0.66 { 3 } else { 0 }
 }
 
-fn contents(packs: &[Vec<Slot>], s: &Stack) -> Vec<Slot> {
-    let mut v = (s.tag as usize).checked_sub(1).and_then(|i| packs.get(i)).cloned().unwrap_or_default();
-    v.resize(SLOTS, None);
-    v
-}
 
 impl Edits<'_> {
     /// interact：格子里有就拿走（空手拿到手上，拿着东西就掉在玩家那里），没有且拿着蓝图就放一张。
@@ -59,13 +54,12 @@ impl Edits<'_> {
     pub(crate) fn bpshelf_drop(&mut self, p: IVec3, id: BlockId) -> Option<Vec<Stack>> {
         let item = Stack::named(world::blocks::reg().block(id).name, 1)?;
         let items = self.lv.entities.get_mut(&p).map(|b| std::mem::take(&mut b.items)).unwrap_or_default();
-        let tag = self.lv.pack(items);
-        Some(vec![Stack { tag, ..item }])
+        Some(vec![item.with_contents(items)])
     }
 
     /// onBEPlaced：装回去（方块属性跟着）。
     pub(crate) fn bpshelf_placed(&mut self, p: IVec3, s: Stack) {
-        let items = contents(&self.lv.packs, &s);
+        let items = s.contents_sized(SLOTS);
         let mut id = self.get(p);
         for (i, x) in items.iter().enumerate() {
             id = withb(id, &format!("blueprint_{i}"), x.is_some());

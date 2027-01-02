@@ -1,6 +1,6 @@
 //! 木箱（CrateBlock + WoodenCrateBlockEntity）和货架（ShelfLogic、ShelfMenu）。
 //!
-//! 木箱：27 格；潜行拿锤子敲 6 下封箱，封了打不开，打掉时东西跟着物品走（物品 tag = Level::packs 的编号，同潜影盒）；
+//! 木箱：27 格；潜行拿锤子敲 6 下封箱，封了打不开，打掉时东西跟着物品走（`Stack::contents`，同潜影盒）；
 //! 没封的打掉东西撒一地。方块实体 data[0] = 敲了几下，total[0] = 上次敲的刻（原版是锤子的 10 刻冷却，这里记在箱子上）。
 //! 货架：主方块 24 格放箱子（木箱、加固木箱、潜影盒），箱子里的东西在箱子物品自己的那包里。
 
@@ -78,12 +78,6 @@ pub const VARIANT_NAMES: [&str; 19] = [
     "black_shulker_box",
 ];
 
-/// 箱子物品里装的东西（27 格）。
-pub fn contents(packs: &[Vec<Slot>], s: &Stack) -> Vec<Slot> {
-    let mut v = (s.tag as usize).checked_sub(1).and_then(|i| packs.get(i)).cloned().unwrap_or_default();
-    v.resize(SLOTS, None);
-    v
-}
 
 /// ShelfLogic.State.getCrateIndex。
 pub fn crate_index(here: IVec3) -> usize {
@@ -193,21 +187,16 @@ impl Edits<'_> {
         let sealed = self.crate_sealed(p);
         let be = self.lv.entities.get_mut(&p)?;
         let title = be.title.clone();
-        let tag = if sealed {
-            let items = std::mem::take(&mut be.items);
-            self.lv.pack(items)
-        } else {
-            0
-        };
-        Some(vec![Stack { tag, title, ..item }])
+        let items = if sealed { std::mem::take(&mut be.items) } else { Vec::new() };
+        Some(vec![item.with_contents(items).with_title(title)])
     }
 
     /// 放下：物品里的东西装回来（RandomizableContainerBlockEntity 读 CONTAINER），没封。
     pub(crate) fn crate_placed(&mut self, p: IVec3, s: Stack) {
-        let items = contents(&self.lv.packs, &s);
+        let items = s.contents_sized(SLOTS);
         let be = self.entity(p);
         be.items = items;
-        be.title = s.title.clone();
+        be.title = s.title().clone();
     }
 
     // ---------------- 货架 ----------------
@@ -264,19 +253,24 @@ impl Edits<'_> {
             return Some(Some(s));
         }
         let crates: Vec<Stack> = list.iter().map(|&i| self.lv.entities[&m].items[i].clone().unwrap()).collect();
-        let mut boxes: Vec<Vec<Slot>> = crates.iter().map(|c| contents(&self.lv.packs, c)).collect();
+        let mut boxes: Vec<Vec<Slot>> = crates.iter().map(|c| c.contents_sized(SLOTS)).collect();
         let left = shelf_insert(&mut boxes, s.clone());
         if left != Some(s) {
             for (k, &i) in list.iter().enumerate() {
-                let tag = self.lv.pack(std::mem::take(&mut boxes[k]));
                 if let Some(c) = &mut self.entity(m).items[i] {
-                    c.tag = tag;
+                    store_visible(c, std::mem::take(&mut boxes[k]));
                 }
             }
             self.lv.mark(m);
         }
         Some(left)
     }
+}
+
+/// 创造模式放来的箱子可能装了更多格，只改货架能看到的部分。
+fn store_visible(c: &mut Stack, mut slots: Vec<Slot>) {
+    slots.extend_from_slice(c.contents().get(SLOTS..).unwrap_or_default());
+    c.set_contents(slots);
 }
 
 impl crate::level::Level {
@@ -286,10 +280,9 @@ impl crate::level::Level {
         for (k, &i) in crates.iter().enumerate() {
             let Some(c) = self.entities.get(&m).and_then(|b| b.items.get(i).cloned().flatten()) else { continue };
             let new: Vec<Slot> = bag[k * SLOTS..(k + 1) * SLOTS].to_vec();
-            if contents(&self.packs, &c) != new {
-                let tag = self.pack(new);
+            if c.contents_sized(SLOTS) != new {
                 if let Some(c) = &mut self.entities.get_mut(&m).unwrap().items[i] {
-                    c.tag = tag;
+                    store_visible(c, new);
                 }
                 self.mark(m);
                 changed = true;

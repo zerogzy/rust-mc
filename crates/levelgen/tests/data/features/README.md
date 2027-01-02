@@ -31,6 +31,7 @@ Java `HashSet<BlockPos>` 的遍历次序。每行 `list|pop cx cy cz r h k x,y,z
 ## features.zip
 
 - `single/<地物>.txt`：单个地物。每段 `place 地形 x y z 种子 true|false` 加一段改动（世界坐标）；`true|false` 是放没放成。
+  包括深暗之域和远古城市的两个 `sculk_patch` 序列，各 32 段。序列末尾没放成时，前面已经放的幽匿仍然算改动。
   以区块 (0,0) 为中心的 3×3 个区块，每段都从没动过的地形开始，世界种子 0；地物的随机数和区域的随机数（`level.getRandom()`）都用种子 i 的（两个互不相干的对象）。地形和群系（整个区域一种）见下表，公式在 `Dump.java` 的 `terrain`。
   `cave_vine`、`cave_vine_in_moss`、`moss_patch_ceiling`、`nylium_bonemeal`、`patch_soul_fire`、`spore_blossom` 在这些地形上都没有改动。
 

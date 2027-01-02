@@ -374,7 +374,7 @@ fn stick_glows_and_wheat_is_eaten() {
     assert!(!t.g.mobs.get(id).unwrap().glowing(), "前提：没在发光");
 
     let two = Some(stack("minecraft:stick", 2));
-    assert_eq!(interact(&mut t, id, two), ["interact minecraft:stick"], "应调一次，手里是木棍");
+    assert_eq!(interact(&mut t, id, two.clone()), ["interact minecraft:stick"], "应调一次，手里是木棍");
     let m = t.g.mobs.get(id).unwrap();
     assert!(m.glowing(), "拿木棍点应发光");
     assert_eq!(m.love, 0, "拿木棍点不该进入求爱");
@@ -413,7 +413,7 @@ fn refusing_mob_is_not_fed() {
     let (s, _g) = shared(MOD);
     let (mut t, id) = table_with(s, "refuser");
     let two = Some(stack("minecraft:wheat", 2));
-    interact(&mut t, id, two);
+    interact(&mut t, id, two.clone());
     assert_eq!(t.g.mobs.get(id).unwrap().love, 0, "没调 super，引擎不该自己喂");
     assert_eq!(*t.g.inv.hand(false), two, "小麦不该少");
 }
