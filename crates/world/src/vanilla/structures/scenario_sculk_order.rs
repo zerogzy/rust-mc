@@ -118,3 +118,42 @@ fn jar_treasure_restores_sand_over_delayed_water_in_final_column() {
     assert_eq!(list.chests[0].1, glam::IVec3::new(25, 64, 9));
     assert_eq!(col.get(10, 64, 9), crate::SAND, "输出列不能留下模板的水");
 }
+
+// vanilla-extra-structures / 启用的结构集 / 远古城市和原版一样
+#[test]
+fn jar_earlier_feature_lowers_treasure_and_leaves_city_origin_open() {
+    let (g, s, city) = setup(10, None);
+    let treasure = StructureStart {
+        structure: "minecraft:buried_treasure".into(), pieces: vec![], chunk: city.chunk, terrain_adaptation: TerrainAdjustment::None,
+        bounding_box: BoundingBox::new(9, 64, 9, 9, 64, 9), coded: Some(CodedPiece::Treasure { x: 9, z: 9 }),
+    };
+    s.regions.get(0, 0, || vec![Arc::new(city), Arc::new(treasure)]);
+    // 在拼片后的任务表里插入更早的地物和模板。模板只留箱子下的幽匿，旁边仍是石头，
+    // 所以宝藏应下沉一格，不能在城市斑块的起点 (10,64,9) 填沙子。
+    let feature = g.decor.placed_feature("minecraft:sculk_patch_ancient_city").unwrap();
+    let stone = State::by_name("minecraft:stone").unwrap();
+    let mut cells = Vec::new();
+    for x in 0..16 {
+        for z in 0..16 {
+            if (x, z) != (9, 9) {
+                cells.push((BlockPos::new(x, 63, z), stone));
+            }
+            cells.push((BlockPos::new(x, 64, z), State::AIR));
+            cells.push((BlockPos::new(x, 65, z), State::AIR));
+        }
+    }
+    let refs = s.refs(&g, 0, 0);
+    let mut built = s.build(&g, (0, 0), &refs, &[None, None], &g.bare(0, 0), s.loaded.data.placement_index(CITY));
+    assert!(built.jobs[0].step > 0);
+    built.jobs.insert(0, Job {
+        step: 0, index: 0,
+        tasks: vec![Task::Container, Task::Feature(feature, BlockPos::new(9, 64, 9)), Task::Template(cells)],
+    });
+    s.built.get(0, 0, || built);
+    let list = s.list(&g, 0, 0).unwrap();
+    assert_eq!(list.chests.len(), 1);
+    assert_eq!(list.chests[0].1, glam::IVec3::new(9, 63, 9), "前提：先放的地物换掉了上层石头");
+    let patches = s.patches(&g, 0, 0).unwrap();
+    assert!(patches.chunk(0, 0).unwrap().cells.iter().any(|(p, b)| p.y == 63 && b.block().name() == "minecraft:sculk"),
+        "宝藏在下一层，城市的幽匿应能蔓延");
+}

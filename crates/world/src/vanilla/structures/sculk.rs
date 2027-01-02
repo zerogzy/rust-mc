@@ -3,7 +3,7 @@
 
 use super::super::decor::Patch;
 use super::{Built, Gen, Structures, Task, nine};
-use levelgen::feature::{FeatureChunk, Region, WorldGenLevel, WorldgenRandom, place_treasure};
+use levelgen::feature::{FeatureChunk, Region, WorldGenLevel, WorldgenRandom};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
 use structure::StructureStart;
@@ -122,31 +122,27 @@ impl Structures {
             };
             chunks.insert((a, b), terrain);
         }
-        // 在占缓存位置前还原城市这一步开始前的地形。没有城市任务的邻块也可能先放了宝箱。
-        for (&at, built) in &builds {
-            for earlier in built.jobs.iter().take_while(|j| (j.step, j.index) < job) {
-                for task in &earlier.tasks {
-                    match task {
-                        Task::Template(cells) => {
-                            let chunk = chunks.get_mut(&at).unwrap();
-                            for &(p, s) in cells {
-                                Arc::make_mut(chunk).set(&g.features, p.x, p.y, p.z, s);
-                            }
-                        }
-                        &Task::Treasure { x, z, .. } => {
-                            // 宝藏只改本区块的 (9,9) 及邻格，Region 缺的外圈补裸地形即可。
-                            let around = nine(at.0, at.1).map(|p| chunks.get(&p).cloned().unwrap_or_else(|| g.bare(p.0, p.1)));
-                            let biome = |x, y, z| g.noise.noise_biome(x, y, z);
-                            let mut level = Region::new(&g.features, around, g.seed as i64, g.sea_level, &biome);
-                            // 唯一的随机数是容器种子，不影响方块。实际种子和方块实体仍由正常装饰产生。
-                            place_treasure(&g.features, &mut level, &mut WorldgenRandom::new(0), x, z);
-                            let [_, _, _, _, center, ..] = level.into_chunks();
-                            chunks.insert(at, center);
-                        }
-                        _ => {}
-                    }
-                }
+        // 同正常装饰一样，中心区块从延迟模板前开始，邻块读放好模板的地形。
+        // 先放的地物能改变宝藏的支撑和高度。只取中心区块，邻块和容器各由自己的装饰清单负责。
+        for (&(a, b), built) in &builds {
+            let end = built.jobs.partition_point(|j| (j.step, j.index) < job);
+            let earlier = &built.jobs[..end];
+            if !earlier.iter().flat_map(|j| &j.tasks).any(|t| matches!(t, Task::Feature(..) | Task::Treasure { .. } | Task::Template(_))) {
+                continue;
             }
+            let mut around = nine(a, b).map(|(x, z)| self.terrain(g, x, z));
+            around[4] = chunks[&(a, b)].clone();
+            let biome = |x, y, z| g.noise.noise_biome(x, y, z);
+            let mut level = Region::new(&g.features, around, g.seed as i64, g.sea_level, &biome);
+            let mut random = WorldgenRandom::new(0);
+            let seed = random.set_decoration_seed(g.seed as i64, a * 16, b * 16);
+            let (mut loot, mut chests) = (Vec::new(), Vec::new());
+            for j in earlier {
+                level.begin_step(j.step as usize);
+                j.place(&g.features, &mut level, &mut random, seed, &mut loot, &mut chests);
+            }
+            let [_, _, _, _, center, ..] = level.into_chunks();
+            chunks.insert((a, b), center);
         }
         Some(self.sculk.get(kx, kz, || replay(g, job, area, &group, builds, chunks)))
     }

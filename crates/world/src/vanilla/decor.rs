@@ -127,6 +127,35 @@ pub(super) struct Job {
     pub tasks: Vec<Task>,
 }
 
+impl Job {
+    /// 正常装饰和城市之前的重放都照同一份任务表取随机数。重放只用地形，丢弃容器记录。
+    pub(super) fn place(
+        &self, data: &levelgen::feature::FeatureData, level: &mut dyn WorldGenLevel, random: &mut WorldgenRandom,
+        seed: i64, loot: &mut Vec<i64>, chests: &mut Vec<(usize, IVec3, i64)>,
+    ) {
+        random.set_feature_seed(seed, self.index as i32, self.step as i32);
+        for task in &self.tasks {
+            match task {
+                Task::Container => loot.push(random.next_long()),
+                Task::Feature(f, pos) => {
+                    f.place(data, &mut *level, random, *pos);
+                }
+                Task::Template(blocks) => {
+                    for &(p, s) in blocks {
+                        level.set_block(p, s);
+                    }
+                }
+                Task::Sink => {
+                    random.next_int_bounded(3);
+                }
+                &Task::Treasure { x, z, after } => {
+                    chests.extend(place_treasure(data, &mut *level, random, x, z).map(|(p, seed)| (after, IVec3::new(p.x, p.y, p.z), seed)));
+                }
+            }
+        }
+    }
+}
+
 /// 按原版次序一起放好的幽匿斑块落在本区块的部分。单独的城市只存差值，混合任务还包含城市模板。
 pub(super) struct Patch {
     pub job: (u8, u32),
@@ -381,26 +410,7 @@ impl Decor {
                         continue;
                     }
                 }
-                random.set_feature_seed(seed, job.index as i32, step as i32);
-                for task in &job.tasks {
-                    match task {
-                        Task::Container => loot.push(random.next_long()),
-                        Task::Feature(f, pos) => {
-                            f.place(data, &mut *level, random, *pos);
-                        }
-                        Task::Template(blocks) => {
-                            for &(p, s) in blocks {
-                                level.set_block(p, s);
-                            }
-                        }
-                        Task::Sink => {
-                            random.next_int_bounded(3);
-                        }
-                        &Task::Treasure { x, z, after } => {
-                            chests.extend(place_treasure(data, &mut *level, random, x, z).map(|(p, seed)| (after, IVec3::new(p.x, p.y, p.z), seed)));
-                        }
-                    }
-                }
+                job.place(data, level, random, seed, &mut loot, &mut chests);
             }
             if let Some(p) = pending {
                 apply(level, p);
