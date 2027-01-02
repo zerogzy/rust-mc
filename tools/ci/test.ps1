@@ -131,10 +131,10 @@ Push-Location (Join-Path $PSScriptRoot '..\..')
 try {
     # 导出器的场景只用 Python 标准库和临时数据，不读开发机资源库。
     if ($Ci) {
-        $tests = Get-ChildItem 'mods/*/tools/test_*.py' -File | Select-Object -ExpandProperty FullName
-        foreach ($script in @('mods/test_export_tools.py') + @($tests)) {
+        $tests = @(Get-ChildItem 'mods/*/tools/test_*.py' -File | Select-Object -ExpandProperty FullName)
+        foreach ($script in @('mods/test_export_tools.py') + $tests) {
             & python -I -B -X utf8 $script
-            if ($LASTEXITCODE -ne 0) { throw "导出测试失败：$script" }
+            if ($LASTEXITCODE -ne 0) { $failed.Add("导出测试 $script（退出码 $LASTEXITCODE）") }
         }
     }
     $meta = & $cargo metadata --format-version 1 --no-deps --locked | ConvertFrom-Json
