@@ -161,6 +161,11 @@ try {
         }
     }
 
+    if ($Ci) {
+        & pwsh -NoProfile -File mods/incontrol/tests/test_templates.ps1
+        if ($LASTEXITCODE -ne 0) { $failed.Add("InControl 模板测试（退出码 $LASTEXITCODE）") }
+    }
+
     # 集成测试程序分两种：tests/<程序>/main.rs 合成的，按模块分两半；tests/<名字>.rs 单独的，整个归一半。
     $testTargets = @($targets | Where-Object { @($_.kind) -contains 'test' })
     $isMerged = { $_.src_path -match '[\\/]main\.rs$' }

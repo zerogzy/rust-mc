@@ -1,5 +1,7 @@
 # 编译产物
 /target/
+# InControl 运行时生成的本地规则，模板在 mods/incontrol/rules/
+/rules/
 /tools/模型比对/build/
 /tools/食物导出/Dump/build/
 /tools/方块导出/build/
