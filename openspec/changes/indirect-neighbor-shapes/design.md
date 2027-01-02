@@ -16,7 +16,7 @@ sim 的 Edits::set 已检查换态及放置回调结果，shapes 依次访问六
 ## Decisions
 
 1. 移植 Horizon 833aa39ae crates/horizon-world/src/level/hooks.rs 的间接形状回调签名至 BlockBehaviour，名字按本地拼写为 update_indirect_neighbor_shapes，使用本地 BlockCtx、BlockId、IVec3 和 u32。传入阶段对应状态，读取世界仍见当前值。测试模组 watcher 记录调用，借现有测试模组交互发起指定标志和深度的写入。
-2. 移植同目录 update.rs 的三阶段至 place.rs。对照 26.3 Level.setBlock、BlockBehaviour.BlockStateBase.updateNeighbourShapes 和 NeoForge Level.java.patch，放置检查后按写入的目标状态传递，直接形状写回传入剩余深度，普通显式写入默认 Block.UPDATE_LIMIT 512。保留原有编辑预算。形状破坏按 Block.updateOrDestroy 和 Level.destroyBlock 仅在服务端转交深度。destroy_with_limit 返回那次写入是否成功，BlockCtx::destroy_block 原样返回（26.3 Level.destroyBlock 返回 setBlock 的结果），空气仍返回 false。
+2. 移植同目录 update.rs 的三阶段至 place.rs。对照 26.3 Level.setBlock、BlockBehaviour.BlockStateBase.updateNeighbourShapes 和 NeoForge Level.java.patch，放置检查后按写入的目标状态传递，直接形状写回传入剩余深度，普通显式写入默认 Block.UPDATE_LIMIT 512。保留原有编辑预算。形状破坏按 Block.updateOrDestroy 和 Level.destroyBlock 仅在服务端转交深度。destroy_with_limit 返回那次写入是否成功，BlockCtx::destroy_block 原样返回（26.3 Level.destroyBlock 返回 setBlock 的结果），空气仍返回 false。外层写入的标志 16 只管那一次写入，不传给嵌套在它里面的引擎写入（本变更之前这些写入不看这一位）。
 3. 移植 redstone.rs 的 wire_update_indirect，对照 RedstoneWireBlock.updateIndirectNeighbourShapes，在连接方向同层不是线时依次检查下、上线，沿反方向取邻态，复用单面更新。按 NeighborUpdater.executeShapeUpdate 的 128 位跳过线。
 4. 放置时又改了这一格的，外层不发三阶段，由改它的那次写入自己发。26.3 Level.setBlock 对所有方块都这样判断，不分原版和模组。
    - changed 在没装模组方块时也返回“这一格还是不是 id”，不再固定返回真。结果不随装没装模组变。
@@ -34,7 +34,7 @@ sim 的 Edits::set 已检查换态及放置回调结果，shapes 依次访问六
 
 ## Risks / Trade-offs
 
-源码对照补充：对照 Level.isInValidBounds、ChunkPos.isValid、ChunkPyramid、ChunkStep 和 BlockPos，按区块安全边界检查入口，不能把 Horizon 的出生范围当作有效写入范围。已按 26.3 源码算过：FULL 的累积依赖长度是 12，边距是 (32 + 12 + 1) × 2 = 90，区块坐标绝对值上限是 2097151 − 90 = 2097061，含端点，与 place.rs 的 MAX_CHUNK 一致。按 LevelChunk.setBlockState 区分移除时被替换（失败）和 onPlace 后又换态（成功，外层不再发起形状更新）。破坏只在写入成功时发出 BlockBroken。
+源码对照补充：对照 Level.isInValidBounds、ChunkPos.isValid、ChunkPyramid、ChunkStep 和 BlockPos，按区块安全边界检查入口，不能把 Horizon 的出生范围当作有效写入范围。已按 26.3 源码算过：FULL 的累积依赖长度是 12，边距是 (32 + 12 + 1) × 2 = 90，区块坐标绝对值上限是 2097151 − 90 = 2097061，含端点，与 place.rs 的 MAX_CHUNK 一致。按 LevelChunk.setBlockState 区分移除时被替换（失败）和 onPlace 后又换态（成功，外层不再发起形状更新）。拆掉方块时总会发出 BlockBroken，照 openspec/specs/mod-events/spec.md「方块被破坏事件」：移除回调在原位放了别的方块，旧方块也已经被移除。destroy_block 的返回值仍照 26.3 Level.destroyBlock，这种情况返回 false。
 
 反复重入的方块会用光这一批编辑的预算，同一批里后面的直接形状更新也跟着不做。预算原来就是整批共用，这里不另设。
 
