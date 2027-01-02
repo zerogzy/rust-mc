@@ -1,17 +1,39 @@
+import os
+import runpy
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
+
+
+EXPORTERS = ("sophisticatedbackpacks", "warbornrenewed", "pointblank",
+             "refurbished_furniture", "cc_system_devices", "kaleidoscope_tavern", "butchercraft")
 
 
 class ExportToolsTest(unittest.TestCase):
+    def test_link_resolves_before_cleanup(self):
+        # Windows 普通用户不能创建文件符号链接。模拟链接解析结果，在切换目录前就停下。
+        class ReachedDirectory(Exception):
+            pass
+
+        mods = Path(__file__).resolve().parent
+        for owner in EXPORTERS:
+            with self.subTest(owner=owner):
+                entry = mods / owner / "tools" / "导出.py"
+                actual = mods / "真实位置" / owner / "tools"
+                with patch.object(sys, "argv", [str(entry), "."]), \
+                        patch("os.path.realpath", return_value=str(actual / entry.name)), \
+                        patch("os.chdir", side_effect=ReachedDirectory) as change_dir:
+                    with self.assertRaises(ReachedDirectory):
+                        runpy.run_path(str(entry))
+                    change_dir.assert_called_once_with(str(actual))
+
     def test_detached_exporter_refuses_to_clean(self):
         mods = Path(__file__).resolve().parent
-        target = mods.parent / "target"
-        target.mkdir(exist_ok=True)
-        with tempfile.TemporaryDirectory(prefix="rmc-test-", dir=target) as tmp:
+        with tempfile.TemporaryDirectory(prefix=f"rmc-test-{os.getpid()}-") as tmp:
             parent = Path(tmp)
             marker = parent / "assets" / "保留"
             marker.parent.mkdir()
@@ -19,8 +41,7 @@ class ExportToolsTest(unittest.TestCase):
             (parent / "Cargo.toml").write_text('[package]\nname = "other"\n', encoding="utf-8")
             copy = parent / "tools" / "导出.py"
             copy.parent.mkdir()
-            for owner in ("sophisticatedbackpacks", "warbornrenewed", "pointblank",
-                          "refurbished_furniture", "cc_system_devices", "kaleidoscope_tavern", "butchercraft"):
+            for owner in EXPORTERS:
                 with self.subTest(owner=owner):
                     shutil.copyfile(mods / owner / "tools" / copy.name, copy)
                     result = subprocess.run([sys.executable, "-I", "-B", "-X", "utf8", copy, "."],

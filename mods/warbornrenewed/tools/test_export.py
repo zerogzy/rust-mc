@@ -1,4 +1,5 @@
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -11,9 +12,7 @@ class ArmorExportTest(unittest.TestCase):
     # mod-export-tools / 单包工具随模组交付 / 在别处生成护甲表
     def test_export_from_another_directory(self):
         source = Path(__file__).resolve().parent
-        workspace = source.parents[2]
-        (workspace / "target").mkdir(exist_ok=True)
-        with tempfile.TemporaryDirectory(prefix="rmc-test-", dir=workspace / "target") as tmp:
+        with tempfile.TemporaryDirectory(prefix=f"rmc-test-{os.getpid()}-") as tmp:
             # 只运行副本，连旧脚本按调用目录回退两级也留在临时目录内。
             mod = Path(tmp) / "mods" / "warbornrenewed"
             tools = mod / "tools"
