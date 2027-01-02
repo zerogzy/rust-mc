@@ -210,11 +210,19 @@ fn missing_item(id: &str, what: &str) -> Fail {
 }
 
 /// 一个材料（26.3 `Ingredient`）转成内部写法：`a|b`、`#短标签名`。认不出的返回 Err（缺的 id 或标签）。
+fn alternatives(j: &Value, key: &str) -> usize {
+    key.split('|').filter(|s| !s.is_empty()).map(|s| match s.strip_prefix('#') {
+        Some(t) => find_tag(j, t).and_then(Value::as_array).map_or(0, Vec::len),
+        None => 1,
+    }).sum()
+}
+
 fn ingredient(j: &Value, v: &Value) -> Result<String, Fail> {
     let one = |s: &str| -> Result<String, Fail> {
         match s.strip_prefix('#') {
             Some(t) if find_tag(j, short(t)).is_some() => {
-                if ids(j, &format!("#{}", short(t))).is_empty() {
+                if !find_tag(j, short(t)).and_then(Value::as_array).is_some_and(|items|
+                    items.iter().any(|id| id.as_str().and_then(|s| reg().item(s)).is_some())) {
                     return Err(format!("标签 {s} 没有可用的物品").into());
                 }
                 Ok(format!("#{}", short(t)))
@@ -224,11 +232,26 @@ fn ingredient(j: &Value, v: &Value) -> Result<String, Fail> {
             None => Err(missing_item(s, "物品")),
         }
     };
-    match v {
-        Value::String(s) => one(s),
-        Value::Array(l) if !l.is_empty() => l.iter().map(|x| x.as_str().ok_or_else(|| Fail::from(format!("材料写法 {x} 不认识"))).and_then(one)).collect::<Result<Vec<_>, _>>().map(|l| l.join("|")),
-        v => Err(format!("材料写法 {v} 不认识").into()),
+    let choices = match v {
+        Value::String(_) => std::slice::from_ref(v),
+        Value::Array(l) if !l.is_empty() => l.as_slice(),
+        v => return Err(format!("材料写法 {v} 不认识").into()),
+    };
+    let mut seen = std::collections::HashSet::new();
+    let mut key = Vec::new();
+    let mut count = 0;
+    for x in choices {
+        let s = x.as_str().ok_or_else(|| Fail::from(format!("材料写法 {x} 不认识")))?;
+        if seen.insert(s) {
+            let part = one(s)?;
+            count += alternatives(j, &part);
+            if count > super::sync::MAX_ROWS {
+                return Err("材料展开后超过同步上限".into());
+            }
+            key.push(part);
+        }
     }
+    Ok(key.join("|"))
 }
 
 /// 产出（`ItemStackTemplate`）：`{id, count}`，count 是 1..=99（缺省 1）；带 `components` 的不支持。
@@ -274,6 +297,12 @@ fn official(dirs: &[String]) -> Vec<(String, String, Vec<u8>)> {
 
 fn recipes(j: &mut Value, files: impl IntoIterator<Item = (String, String, Vec<u8>)>, types: &DataTypes, extra: &mut Extra) -> std::collections::HashSet<String> {
     let mut valid = std::collections::HashSet::new();
+    // 同步的 JSON 每个物品编号至少占一个数字和一个分隔符。在建表之前限制全部展开量。
+    let mut left = super::sync::MAX_BYTES / 2;
+    let mut charge = |count| -> Result<(), Fail> {
+        left = left.checked_sub(count).ok_or("累计材料展开量超过同步上限")?;
+        Ok(())
+    };
     for (name, jar, bytes) in files {
         let Some(v) = parse(&bytes, &format!("配方 {name}"), &jar) else { continue };
         let ty = v["type"].as_str().unwrap_or("");
@@ -304,8 +333,17 @@ fn recipes(j: &mut Value, files: impl IntoIterator<Item = (String, String, Vec<u
                 .filter(|s| reg().find(s).is_some());
                 let cook = |station: &'static str| cooking(j, &v).map(|(from, out, time)| (station, from, out, time, page.clone(), group.clone()));
                 let done = match ty {
-                    _ if let Some(s) = station => cook(s).map(|c| extra.cook.push(c)),
-                    "minecraft:stonecutting" => ingredient_ids(j, &v["ingredient"]).and_then(|i| Ok((i, result_stack(&v["result"])?))).map(|c| extra.cut.push(c)),
+                    _ if let Some(s) = station => cook(s).and_then(|c| {
+                        charge(c.1.len())?;
+                        extra.cook.push(c);
+                        Ok(())
+                    }),
+                    "minecraft:stonecutting" => ingredient_ids(j, &v["ingredient"]).and_then(|i| {
+                        let out = result_stack(&v["result"])?;
+                        charge(i.len())?;
+                        extra.cut.push((i, out));
+                        Ok(())
+                    }),
                     _ => match types.serializers.iter().find(|s| s.0.as_str() == ty) {
                         Some((_, parse)) => {
                             let cx = RecipeCx::new(j);
@@ -328,6 +366,17 @@ fn recipes(j: &mut Value, files: impl IntoIterator<Item = (String, String, Vec<u
         };
         match made {
             Ok((list, r)) => {
+                let size = |v: &Value| alternatives(j, v.as_str().unwrap_or(""));
+                let count = match list {
+                    "shaped" => r[1].as_array().into_iter().flatten().map(size).sum(),
+                    "loose" => r[0].as_array().into_iter().flatten().map(size).sum(),
+                    "imbue" => size(&r[0]) + 8 * size(&r[1]),
+                    _ => size(&r[0]) + size(&r[1]),
+                };
+                if charge(count).is_err() {
+                    warn(format!("配方 {name}（{ty}，{jar}）不加载：累计材料展开量超过同步上限"));
+                    continue;
+                }
                 valid.insert(name);
                 // 材料（shaped 的第 2 项、loose 的第 1 项，是列表；transmute、imbue 的前两项，是字符串）用到的没写回的原版标签挪进规则表（design.md D9）
                 let used: Vec<String> = r.as_array().into_iter().flatten().flat_map(|v| v.as_array().map_or(std::slice::from_ref(v), Vec::as_slice)).filter_map(Value::as_str).flat_map(|k| k.split('|')).filter_map(|t| t.strip_prefix('#')).map(str::to_string).collect();
@@ -569,6 +618,13 @@ fn cooking(j: &Value, v: &Value) -> Result<(Ids, Stack, i32), Fail> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn repeated_tag_choices_are_bounded() {
+        let j = json!({"tags":{"many":["minecraft:stone","minecraft:gravel"]}});
+        let choices = json!(vec!["#many"; 4096]);
+        assert_eq!(ingredient_ids(&j, &choices).ok().unwrap().len(), 2);
+    }
 
     #[test]
     fn exported_names_follow_the_recipe_rows() {

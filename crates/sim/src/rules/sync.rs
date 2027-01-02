@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
 pub const MAX_BYTES: usize = 8 << 20;
-const MAX_ROWS: usize = 65536;
+pub(super) const MAX_ROWS: usize = 65536;
 const STATIONS: [&str; 4] = ["furnace", "blast_furnace", "smoker", "campfire"];
 
 #[derive(Serialize, Deserialize)]
