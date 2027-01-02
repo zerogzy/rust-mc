@@ -18,6 +18,10 @@ fn glint_book_default_can_be_removed_and_compass_tracks_lodestone() {
         compass.comps = components::try_load(r#"{"minecraft:lodestone_tracker":{}}"#, usize::MAX).unwrap();
         assert!(compass.has_foil());
         assert!(decal(&compass));
+        for (value, expected) in [(0, false), (256, true)] {
+            components::apply(&mut compass, &components::Patch::from([("minecraft:enchantment_glint_override".into(), Some(sim::commands::nbt::Tag::Int(value)))]));
+            assert_eq!(compass.has_foil(), expected);
+        }
         assert_eq!(decal_uv([0.75, 0.25, 0.5], 4, false), [0.75 / 16.0, -0.25 / 16.0]);
         assert_eq!(decal_uv([0.75, 0.25, 0.5], 4, true), [0.75 / 12.0, -0.25 / 12.0]);
     });
@@ -33,6 +37,8 @@ fn glint_follows_stack_in_hand_ground_and_gui() {
             (r#"{"minecraft:enchantments":{"minecraft:sharpness":2}}"#, true),
             (r#"{"minecraft:enchantments":{"minecraft:sharpness":2},"minecraft:enchantment_glint_override":false}"#, false),
             (r#"{"minecraft:enchantment_glint_override":true}"#, true),
+            (r#"{"minecraft:enchantments":{"minecraft:sharpness":2},"minecraft:enchantment_glint_override":0}"#, false),
+            (r#"{"minecraft:enchantment_glint_override":2}"#, true),
         ] {
             let mut s = sim::item::Stack::named("stone", 1).unwrap();
             s.comps = sim::components::try_load(patch, usize::MAX).unwrap();

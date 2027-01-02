@@ -10,7 +10,10 @@ impl Stack {
         const KEY: &str = "minecraft:enchantment_glint_override";
         let patch = components::patch(&self.comps);
         match patch.get(KEY) {
-            Some(Some(Tag::Byte(on))) => return *on != 0,
+            // 26.3 NbtOps.getBooleanValue 对所有数字按 doubleValue 非零判断。
+            Some(Some(value)) => {
+                if let Some(on) = value.as_f64() { return on != 0.0; }
+            }
             None => {
                 if let Some(Tag::Byte(on)) = components::default_of(self.id, KEY) {
                     return on != 0;
