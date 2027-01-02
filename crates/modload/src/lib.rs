@@ -22,6 +22,7 @@ pub static KNOWN: &[&str] = &[
     "immersiveengineering", "immersivepetroleum", "mekanism", "mekanismgenerators",
     "incontrol", "mcwwindows", "ls_spooky_foods", "mcwfurnitures", "appleskin", "mousetweaks", "waddles", "carryon", "trees", "real_earth", "passablefoliage", "betterdays", "ftbessentials", "polymorph", "realcamera", "parcool", "diorama",
     "betteranimalmodels", "jei", "betteranimalsplus", "effortless", "farmers_dislikes", "sophisticatedbackpacks", "warbornrenewed", "pointblank", "refurbished_furniture", "butchercraft", "kaleidoscope_tavern", "kaleidoscope_cookery", "kaleidoscope_grilling", "farmersdelight", "corn_delight", "physics_structures", "cc_system_devices", "vanilla_extra",
+    "create",
 ];
 
 /// 照 jar 移植的模组。

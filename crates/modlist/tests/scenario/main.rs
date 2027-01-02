@@ -5,5 +5,6 @@
 mod test_layout;
 
 mod bundled_refs;
+mod create_registry;
 mod earth_mod_deps;
 mod mod_loading;

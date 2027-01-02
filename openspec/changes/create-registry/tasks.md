@@ -6,9 +6,9 @@
 
 ## 1. 可选入口
 
-- [ ] 1.1 定义 create、create_dll 和 MOD 接口。验证：工作区识别两包，接口能编译。
-- [ ] 1.2 子代理在 crates/modlist/tests/scenario/create_registry.rs 用 selected、空目录和注册表测空目录与原包声明，实际 DLL 启动留 5.4。验证：未接线时因缺少 create 失败。
-- [ ] 1.3 接入登记及资源版本，准备原包本机核对。验证：modlist、modload、create 单项及全部本组场景通过。
+- [x] 1.1 定义 create、create_dll 和 MOD 接口。验证：工作区识别两包，接口能编译。
+- [x] 1.2 子代理在 crates/modlist/tests/scenario/create_registry.rs 用 selected、空目录和注册表测空目录与原包声明，实际 DLL 启动留 5.4。验证：未接线时因缺少 create 失败。
+- [x] 1.3 接入登记及资源版本，准备原包本机核对。验证：modlist、modload、create 单项及全部本组场景通过。
 - [ ] 1.4 自查并提交，逐项比 Create 构造及资源入口。验证：review.md 有意见和处理。
 
 ## 2. 内容登记
