@@ -9,6 +9,7 @@
 //! - `closed`：接着服务器关掉，截断开页。
 //! - `hud`（openspec 变更 net-scoreboard）：进了世界以后，服务器控制台设好侧边栏、血条、十几格宽的世界边界，截图。
 //! - `mobs`：进了世界以后，服务器放下几种动物，看它们掉头、走路，连拍（`herd_view.rs`）。
+//! - `orbs`：两个客户端看同一批经验球，分别截图和连拍。
 //! - `pack`（openspec 变更 server-resource-pack）：直接连接要装资源包的服务器，截确认页。
 //! - `packed`：接着答应，下载、换上、进世界，地面是红的，截图。
 //! - `edit`：在列表页打开添加页，把「服务器资源包」换到启用，截图。
@@ -37,8 +38,9 @@ use crate::App;
 use crate::gui::menu::dialog::Answer;
 use crate::gui::menu::{Do, Field, Page};
 use crate::multiplayer::{Link, ListenLan};
+use crate::orbs_view::{self, Witness};
 
-const VIEWS: [&str; 16] = ["mobs","pack", "packed", "edit", "add", "list", "delete", "direct", "connecting", "joined", "closed", "refused", "far", "sketch", "lan", "hud"];
+const VIEWS: [&str; 17] = ["mobs","pack", "packed", "edit", "add", "list", "delete", "direct", "connecting", "joined", "closed", "refused", "far", "sketch", "lan", "hud", "orbs"];
 /// 看远处的两个：服务器给种子的，和不给的。
 const FAR: [&str; 2] = ["far", "sketch"];
 /// `hud` 视图里服务器控制台做的。
@@ -66,6 +68,7 @@ pub(crate) struct MultiplayerPlay {
     wait: u32,
     tried: u32,
     host: Option<Host>,
+    witness: Option<Witness>,
     pub(crate) errors: u32,
 }
 
@@ -149,7 +152,7 @@ pub(crate) fn red_pack() -> Vec<u8> {
     z.finish().expect("写在内存里").into_inner()
 }
 
-pub(crate) type Job = Box<dyn FnOnce(&mut ::game::Game) + Send>;
+pub(crate) type Job = orbs_view::Job;
 
 /// 在自己的线程上跑的专用服务器，和一个收了不回的端口。
 pub(crate) struct Host {
@@ -181,11 +184,13 @@ impl Host {
         let (whitelist, far) = (what == "refused", FAR.contains(&what));
         let world = if far {
             format!("level-type=minecraft:normal\nlevel-seed=20261227\nrmc-share-seed={}\nview-distance=6\ngamemode=creative", what == "far")
+        } else if what == "orbs" {
+            "level-type=rmc:thick_flat\ngamemode=survival\nspawn-protection=0".into()
         } else {
             "level-type=minecraft:flat".into()
         };
         // 两边装的东西一样，才给得了种子
-        let paced = matches!(what, "mobs" | "item-data");
+        let paced = matches!(what, "mobs" | "item-data" | "orbs");
         let setup = if far || paced { WorldSetup { hooks: crate::hooks::shared(), jar: crate::paths::jar(), ..WorldSetup::plain() } } else { WorldSetup::plain() };
         let dir = std::env::temp_dir().join(format!("rmc-test-{}-multiplayer-server", std::process::id()));
         let error = |e: &dyn std::fmt::Display| format!("服务器起不来：{e}");
@@ -273,7 +278,11 @@ enum Go {
 impl App {
     pub(crate) fn multiplayer_play_start(&mut self) {
         let Some(what) = self.args.ui_test.as_deref().and_then(|m| m.strip_prefix("multiplayer:")) else { return };
-        let mut p = MultiplayerPlay { what: what.into(), step: 0, wait: WAIT, tried: 0, host: None, errors: 0 };
+        let mut p = MultiplayerPlay { what: what.into(), step: 0, wait: WAIT, tried: 0, host: None, witness: None, errors: 0 };
+        if what == orbs_view::WITNESS_VIEW {
+            self.multiplayer_play = Some(p);
+            return;
+        }
         let host = if VIEWS.contains(&what) { Host::start(what) } else { Err(format!("没有 {what}，只有 {VIEWS:?}")) };
         match host {
             Ok(h) => p.host = Some(h),
@@ -314,6 +323,12 @@ impl App {
 
     fn multiplayer_shot(&mut self, p: &mut MultiplayerPlay) {
         println!("多人试玩 {} 做完，出错 {} 处", p.what, p.errors);
+        if p.what == "orbs" {
+            drop(p.witness.take());
+            if p.errors > 0 {
+                drop(p.host.take());
+            }
+        }
         self.shot_asked = true;
         let d = crate::test_file("");
         if d.exists()
@@ -346,6 +361,18 @@ impl App {
     }
 
     fn multiplayer_step(&mut self, el: &Quit, p: &mut MultiplayerPlay) -> Result<Go, String> {
+        if p.what == orbs_view::WITNESS_VIEW {
+            return match p.step {
+                0 => self.click_do(el, Do::Open(Page::Servers)).map(|_| Go::Next),
+                1 => self.click_do(el, Do::Open(Page::Direct)).map(|_| Go::Next),
+                2 => self.type_in(el, Field::ServerIp, &Witness::address()?).map(|_| Go::Next),
+                3 => self.click_do(el, Do::DirectJoin).map(|_| Go::Next),
+                _ if self.in_world && self.camera.remote() && self.load_done.is_some() => {
+                    self.orbs_step(orbs_view::Server::Witness, None).map(|done| if done { Go::Shot } else { Go::Again })
+                }
+                _ => self.wait_link(|_| false),
+            };
+        }
         let Some(host) = &mut p.host else { return Ok(Go::Shot) };
         let view = p.what.as_str();
         if p.step == 0 {
@@ -431,6 +458,18 @@ impl App {
             // 进了服务器的世界，看得见的都画出来了
             4 if self.in_world && self.camera.remote() && self.load_done.is_some() => {}
             4 => return self.wait_link(|_| false),
+            5 if view == "orbs" => {
+                let out = self.args.out.as_ref().ok_or("经验球视图需要 --out")?;
+                p.witness = Some(Witness::launch(&host.address, &host.dir, out)?);
+            }
+            6 if view == "orbs" => {
+                let done = p.witness.as_mut().ok_or("没有旁观客户端")?.poll()?;
+                if !host.dir.join("orbs-online").is_file() {
+                    return if done { Err("旁观客户端提前退出".into()) } else { Ok(Go::Again) };
+                }
+                let server = orbs_view::Server::Dedicated { console: &host.console, jobs: &host.jobs };
+                return Ok(if self.orbs_step(server, Some(&host.dir))? && done { Go::Shot } else { Go::Again });
+            }
             5 if view == "hud" => {
                 for line in HUD {
                     host.console.send(line.into()).map_err(|_| "服务器没了")?;

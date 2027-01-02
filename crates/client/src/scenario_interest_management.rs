@@ -182,6 +182,49 @@ fn 各类的范围() {
     assert_eq!(look(0.0), (0, 0, 0));
 }
 
+#[test]
+fn 球还在视距内时目标走远再回来() {
+    let mut s = stage(4);
+    let mut bob = Someone::new(Me::new("B", Uuid::offline_player("B").0), GameMode::Creative);
+    bob.player = Player::new(at(62.0), GameMode::Creative);
+    bob.spawned = true;
+    let id = s.game.join(bob);
+    let mut orb = sim::orb::Orb::new(at(58.0), DVec3::ZERO, 3);
+    orb.following = Some(id);
+    s.game.lv.add_orb(orb);
+    let key = s.game.lv.orbs[0].key;
+    let mut look = |x: f64| {
+        s.game.player.pos = at(x);
+        tick(&mut s);
+        let r = &s.clients[0].replica;
+        (r.entities.people.list().len(), r.objects.orb(key).unwrap().following)
+    };
+    assert_eq!(look(0.0), (1, Some(id)));
+    assert_eq!(look(-4.0), (0, None));
+    assert_eq!(look(0.0), (1, Some(id)));
+    s.game.leave(id).unwrap();
+    let mut next = Someone::new(Me::new("C", Uuid::offline_player("C").0), GameMode::Creative);
+    next.player = Player::new(at(62.0), GameMode::Creative);
+    next.spawned = true;
+    assert_eq!(s.game.join(next), id);
+    tick(&mut s);
+    assert_eq!(s.clients[0].replica.objects.orb(key).unwrap().following, None);
+    // 先让球重新跟上丙，再在同一次广播之间换成丁并推进世界，权威目标编号恰好不变。
+    let follow = |s: &mut Stage| {
+        s.game.tick_all(&mut Stored(&mut s.store), &mut [] as &mut [(u32, NoHost)]);
+        assert_eq!(s.game.lv.orbs.iter().find(|o| o.key == key).unwrap().following, Some(id));
+        tick(s);
+        assert_eq!(s.clients[0].replica.objects.orb(key).unwrap().following, Some(id));
+    };
+    follow(&mut s);
+    s.game.leave(id).unwrap();
+    let mut replacement = Someone::new(Me::new("D", Uuid::offline_player("D").0), GameMode::Creative);
+    replacement.player = Player::new(at(62.0), GameMode::Creative);
+    replacement.spawned = true;
+    assert_eq!(s.game.join(replacement), id);
+    follow(&mut s);
+}
+
 // interest-management / 只发够近的实体 / 单人不变
 #[test]
 fn 单人不变() {
@@ -551,7 +594,7 @@ impl Flying {
         s.fence();
         let replica = &mut s.clients[0].replica;
         if runs {
-            replica.fly();
+            replica.fly(&s.game.player);
         }
         replica.entities.settle(true);
         replica.objects.settle(true);
@@ -719,7 +762,7 @@ fn 落沙和点燃的炸药自己落() {
     let mut f = Flying::new();
     let (sand, tnt) = (above(8.5, 40.0), above(-8.5, 40.0));
     f.s.game.lv.falling.push(Falling { pos: sand, old: sand, vel: DVec3::ZERO, id: SAND, time: 0, fall: 0.0, key: 0 });
-    f.s.game.lv.tnt.push(Tnt { pos: tnt, old: tnt, vel: DVec3::ZERO, fuse: 80, barrel: false, key: 0 });
+    f.s.game.lv.tnt.push(Tnt { pos: tnt, old: tnt, vel: DVec3::ZERO, fuse: 80, barrel: false, key: 0, by: 0 });
     let mut before = [sand.y, tnt.y];
     // 各自的位置、状态
     let mut sent = [[0; 2]; 2];
@@ -786,7 +829,7 @@ fn 世界停住时都不动() {
     let mut f = Flying::new();
     f.drop_at(above(8.5, 30.0));
     let tnt = above(-8.5, 30.0);
-    f.s.game.lv.tnt.push(Tnt { pos: tnt, old: tnt, vel: DVec3::ZERO, fuse: 80, barrel: false, key: 0 });
+    f.s.game.lv.tnt.push(Tnt { pos: tnt, old: tnt, vel: DVec3::ZERO, fuse: 80, barrel: false, key: 0, by: 0 });
     // 两边都一样；返回掉落物在哪、引线多长
     let same = |f: &Flying, when: &str| {
         let (real, mine) = f.drops();
@@ -881,4 +924,121 @@ fn 省下四成的字节() {
     println!("200 个掉落物、50 个蛋，100 刻：每刻都发 {old} 字节，自己走 {new} 字节，是原来的 {:.1}%", new as f64 / old as f64 * 100.0);
     assert_eq!(here, there, "前提：两次的世界走得一样");
     assert!(new * 10 < old * 6, "每刻都发 {old} 字节，自己走 {new} 字节，没省到四成");
+}
+
+// experience-orbs / 联机的经验球 / 落下时一样
+#[test]
+fn 经验球落下时一样() {
+    let mut f = Flying::new();
+    let feet = above(0.5, 0.0);
+    f.s.game.player.pos = feet;
+    f.s.game.player.on_ground = true;
+    // 甲看得见球，但离它水平 12 格，乙只收包，不在游戏里。
+    let from = above(12.5, 5.0);
+    let chunk = &f.s.clients[0].replica.chunk;
+    assert_eq!(chunk.block([12, FLOOR - 1, 0]), STONE, "前提：球下方有石头平台");
+    for y in FLOOR..=FLOOR + 5 {
+        assert_eq!(chunk.block([12, y, 0]), world::AIR, "前提：下落路径的 Y={y} 是空气");
+    }
+    f.s.game.lv.add_orb(sim::orb::Orb::new(from, DVec3::ZERO, 3));
+    assert_eq!(f.s.game.lv.orbs.len(), 1, "前提：只有一个经验球");
+    assert_eq!((f.s.game.lv.orbs[0].pos, f.s.game.lv.orbs[0].delta), (from, DVec3::ZERO), "前提：球在平台上方 5 格处静止");
+
+    let mut before = from;
+    let mut still = 0;
+    let mut last_update = None;
+    let mut positions = 0;
+    for t in 1..=160 {
+        let packets = f.step();
+        let [real] = f.s.game.lv.orbs.as_slice() else { panic!("第 {t} 刻：服务端应有一个经验球") };
+        let Thing::Orb(mine) = f.thing(real.key) else { panic!("第 {t} 刻：副本里应是经验球") };
+        assert!((real.pos.x - f.s.game.player.pos.x).abs() > 8.0, "前提：第 {t} 刻没有玩家能吸引球");
+        if t == 1 {
+            assert!(real.pos.y < from.y && !real.on_ground, "前提：第一刻已经开始下落，仍在空中");
+        }
+        let distance = mine.pos.distance(real.pos);
+        assert!(distance < 0.001, "第 {t} 刻：副本在 {}，服务端在 {}，相差 {distance} 格", mine.pos, real.pos);
+
+        let on_platform = real.on_ground && (real.pos.y - FLOOR as f64).abs() < 1e-9;
+        still = if on_platform && real.pos == before { still + 1 } else { 0 };
+        before = real.pos;
+
+        // 出现时的位置在生成包里，从后续的位置和速度包量间隔。
+        if t > 1 {
+            let update = told(&packets, wire(Class::Object, real.key), object::MOTION);
+            assert!(update.pairs() <= 1, "第 {t} 刻：同一刻发了多次位置或速度：{update:?}");
+            if update.pairs() != 0 {
+                if let Some(last) = last_update {
+                    assert!(t - last >= 20, "第 {last} 刻和第 {t} 刻都发了位置或速度，间隔不足 20 刻");
+                }
+                last_update = Some(t);
+            }
+            positions += update.places;
+            if still > 40 {
+                assert_eq!((update.places, update.motions), (0, 0), "第 {t} 刻：已经停住 {still} 刻");
+            }
+        }
+        // 停住满 40 刻后继续观察 40 刻，覆盖两个检查周期。
+        if still == 80 {
+            break;
+        }
+    }
+    assert_eq!(still, 80, "应落到平台上并连续停住 80 刻");
+    assert!(positions > 0, "下落到停稳期间应至少收到一个后续位置包");
+}
+
+// experience-orbs / 联机的经验球 / 飞向玩家时一样
+#[test]
+fn 经验球飞向玩家时一样() {
+    // 独立按 26.3 ExperienceOrb.tick / followNearbyPlayer 和 Entity.move 逐刻推算：
+    // 先减 0.03，向半眼高 1.62F / 2 加单位方向 × (1 - 距离 / 8)² × 0.1。
+    // 移动撞地时竖直速度清零，空气阻力 0.98F，着地乘石头摩擦 0.6F（先作 float 乘法）。
+    // 撞地前速度低于 -0.03 时按 0.4 反弹。两种起点都在第 8、14 刻反弹，第 16 刻起贴地。
+    let remaining = attraction(6, 40);
+    assert!((remaining - 4.509359590807315).abs() < 1e-6, "第 40 刻水平距离 {remaining}");
+}
+
+#[test]
+fn 经验球从五格外飞近玩家() {
+    let remaining = attraction(5, 26);
+    assert!(remaining <= 2.5, "第 26 刻应飞到离玩家水平 2.5 格以内，实际还差 {remaining} 格");
+}
+
+fn attraction(start: i32, ticks: i32) -> f64 {
+    let mut f = Flying::new();
+    let feet = above(0.5, 0.0);
+    f.s.game.player.pos = feet;
+    f.s.game.player.on_ground = true;
+    // 球从静止起飞，双方之间的平台上方是空的。
+    let from = above(start as f64 + 0.5, 1.0);
+    let chunk = &f.s.clients[0].replica.chunk;
+    for x in 0..=6 {
+        assert_eq!(chunk.block([x, FLOOR - 1, 0]), STONE, "前提：X={x} 的平台是石头");
+        for y in FLOOR..=FLOOR + 1 {
+            assert_eq!(chunk.block([x, y, 0]), world::AIR, "前提：X={x}、Y={y} 的路径是空气");
+        }
+    }
+    f.s.game.lv.add_orb(sim::orb::Orb::new(from, DVec3::ZERO, 3));
+    assert_eq!(f.s.game.lv.orbs.len(), 1, "前提：只有一个经验球");
+    assert_eq!((f.s.game.lv.orbs[0].pos, f.s.game.lv.orbs[0].delta), (from, DVec3::ZERO), "前提：球从静止开始");
+
+    let mut remaining = from.x - feet.x;
+    assert_eq!(remaining, start as f64, "前提：球在吸引范围内，离玩家水平 {start} 格");
+    for t in 1..=ticks {
+        f.step();
+        let player = &f.s.game.player;
+        assert_eq!(player.pos, feet, "前提：第 {t} 刻玩家站着没动");
+        assert!(player.alive() && player.vitals.health > 0.0 && player.mode != GameMode::Spectator, "前提：第 {t} 刻玩家活着且不旁观");
+        let [real] = f.s.game.lv.orbs.as_slice() else { panic!("第 {t} 刻：服务端应有一个经验球") };
+        let Thing::Orb(mine) = f.thing(real.key) else { panic!("第 {t} 刻：副本里应是经验球") };
+        let forward = real.pos.x - feet.x;
+        assert!(forward > 0.0 && forward < remaining, "第 {t} 刻：球应飞向玩家，横向距离从 {remaining} 变为 {forward}");
+        remaining = forward;
+        let distance = mine.pos.distance(real.pos);
+        assert!(distance < 0.05, "第 {t} 刻：副本在 {}，服务端在 {}，相差 {distance} 格", mine.pos, real.pos);
+        if start == 5 && t < 26 {
+            assert!(remaining > 2.5, "第 {t} 刻过早进入 2.5 格：{remaining}");
+        }
+    }
+    remaining
 }

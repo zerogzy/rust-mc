@@ -89,6 +89,16 @@ fn person(name: &str, uuid: u128, pos: DVec3) -> Someone {
     s
 }
 
+// player-bow / 拉弓射箭 / 射手离线后不把飞行中的箭算给复用编号的人
+#[test]
+fn 射手离线清掉飞行中箭的归属() {
+    let (mut g, mut w) = archer(GameMode::Survival, 5);
+    shoot(&mut g, &mut w, 20);
+    assert_eq!(arrows(&g)[0].arrow.as_ref().unwrap().owner, g.id);
+    g.mobs.forget(g.id);
+    assert_eq!(arrows(&g)[0].arrow.as_ref().unwrap().owner, 0);
+}
+
 // player-bow / 拉弓射箭 / 拉满
 #[test]
 fn full_draw() {
@@ -372,6 +382,26 @@ fn drawing_narrows_the_view() {
 fn left_handers_draw_on_the_left() {
     let (g, _rules) = crate::vanilla_extra::game();
     modtest::client::assert_hands_follow_main_arm(&g.lv.hooks, st("bow", 1).unwrap());
+}
+
+// player-bow / 玩家的箭 / 射死了掉东西（也掉经验球）
+#[test]
+fn shot_mobs_drop_experience() {
+    let (mut g, mut w) = archer(GameMode::Survival, 5);
+    let id = g.mobs.spawn(kind("zombie"), DVec3::new(0.5, 64.0, 5.5), false, false);
+    g.mobs.get_mut(id).unwrap().health = 1.0;
+    assert!(g.lv.orbs.is_empty() && g.player.xp.total == 0, "前提");
+    shoot(&mut g, &mut w, 20);
+    for _ in 0..5 {
+        if !g.mobs.get(id).expect("刚死，还没消失").alive() {
+            break;
+        }
+        ticks(&mut g, &mut w, 1);
+    }
+    assert!(!g.mobs.get(id).unwrap().alive(), "前提：射死了");
+    // 球可能正往玩家身上飞：地上的加上已经捡到的
+    let on_ground: i32 = g.lv.orbs.iter().map(|o| o.value * o.count).sum();
+    assert_eq!(on_ground + g.player.xp.total, 5);
 }
 
 // 回归：登记写的是全名，物品的名字不带 `minecraft:`，对不上时射出去的箭画成一张朝着相机的图标

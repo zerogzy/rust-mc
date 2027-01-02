@@ -281,6 +281,9 @@ fn listen(r: &mut Registrar, s: Sub, prio: Prio) {
             ints.extend(ev.drops.iter().flat_map(stack));
             let Some(v) = s.fire(ctx, ev.actor, Args::ints(ints)) else { return };
             // 引擎的这个事件不能取消；取消就是什么都不掉
+            if v[0] != 0 {
+                ev.xp = 0;
+            }
             ev.drops = if v[0] != 0 { Vec::new() } else { drops(&ev.drops, &v[1..]) };
         }),
         Kind::Place => r.on::<PlaceBlock>(prio, move |ev, ctx| {

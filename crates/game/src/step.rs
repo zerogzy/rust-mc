@@ -323,8 +323,9 @@ impl Game {
         self.own_events(w);
     }
 
-    /// 一个人捡掉落物。
+    /// 一个人捡掉落物、箭，最后碰一个经验球。
     fn pick_part<W: EditWorld>(&mut self, w: &mut W) -> Vec<DVec3> {
+        self.player.take_xp_delay = self.player.take_xp_delay.saturating_sub(1);
         if self.player.mode == GameMode::Spectator || !self.player.alive() {
             return Vec::new();
         }
@@ -332,18 +333,30 @@ impl Game {
         let creative = self.player.mode == GameMode::Creative;
         let (reach, inv) = (self.player.bbox().inflate(DVec3::new(1.0, 0.5, 1.0)), &mut self.inv);
         picked.extend(self.mobs.pick_arrows(&reach, creative, |s| inv.add(s, creative) == 0));
-        self.own_events(w);
+        let before = self.lv.events.len();
+        self.pick_orb(&*w);
+        self.finish_rewards(before, w);
         picked
+    }
+
+    /// 世界这一步已结束，独自在线的人可能在下一刻之前退出，拾取或死亡奖励必须随他存档。
+    fn finish_rewards(&mut self, before: usize, w: &mut impl EditWorld) {
+        if self.others.is_empty() && self.lv.events[before.min(self.lv.events.len())..].iter().any(|e| matches!(e, sim::level::Event::Cmd(_))) {
+            crate::bus::drain(&mut self.player, &mut self.inv, w, &mut self.lv, &mut self.hands_on.note);
+            self.answer(w);
+        }
+        self.own_events(w);
     }
 
     /// 一个人的最后一段：物品栏、死亡结算、开着的容器。
     fn last_part<W: EditWorld>(&mut self, w: &mut W) {
         self.inv.tick();
+        let before = self.lv.events.len();
         // 这一刻里不管怎么死的，物品栏都在这一刻掉出去（26.3 `ServerPlayer.die` 当场掉，vanilla-parity design.md D3）
-        crate::bus::settle_death(&mut self.player, &mut self.inv, &mut self.lv);
+        crate::bus::settle_death(&mut self.player, &mut self.inv, &*w, &mut self.lv);
         crate::gear::settle(&mut self.player, &mut self.inv);
         self.check_menu(w);
-        self.own_events(w);
+        self.finish_rewards(before, w);
     }
 
     /// 登记了的附魔、实体标签抄给世界（重读数据包时一起换，附魔总是新的 `Arc`，所以只比它）。没有人准备好时世界照样走，生物的装备要看它，所以不等到 [`Self::gear_part`]。
@@ -431,7 +444,14 @@ impl Game {
         self.moment(Moment::LevelPost, w);
         self.beside_ticks(w, true);
         for id in self.ids() {
-            self.as_player(id, |g| crate::bus::settle_death(&mut g.player, &mut g.inv, &mut g.lv));
+            self.as_player(id, |g| {
+                if !g.player.alive() && !g.inv.death_dropped {
+                    let before = g.lv.events.len();
+                    crate::bus::settle_death(&mut g.player, &mut g.inv, &*w, &mut g.lv);
+                    // LivingExperienceDrop 的玩家命令要在换回房主之前执行。
+                    g.finish_rewards(before, w);
+                }
+            });
         }
         self.pass_time();
         t

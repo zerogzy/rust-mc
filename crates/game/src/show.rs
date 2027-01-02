@@ -95,6 +95,29 @@ fn hit<'a, 'p>(crowd: &'a mut [(Option<usize>, &'p mut sim::player::Player)], bo
 }
 
 impl Game {
+    /// 捡球奖励溢出和死亡掉落可能晚于本刻世界结算。快照不存事件队列，先生成物品实体。
+    pub fn settle_pending_drops(&mut self) {
+        for e in self.lv.events.extract_if(.., |e| matches!(e, Lv::Pop { .. } | Lv::Scatter { .. })) {
+            match e {
+                Lv::Pop { pos, stack } => self.drops.pop_resource(pos, stack),
+                Lv::Scatter { pos, stack } => self.drops.scatter_from(pos, stack),
+                _ => unreachable!(),
+            }
+        }
+    }
+
+    /// 冻结时命令仍能杀死生物。存档不写事件队列，先把待发经验变成可持久化的球。
+    pub fn settle_pending_xp(&mut self, w: &impl sim::Blocks) {
+        let pending = |e: &mut Lv| matches!(e, Lv::Xp { .. });
+        let xp: Vec<_> = self.lv.events.extract_if(.., pending)
+            .chain(self.mobs.out.events.extract_if(.., pending)).collect();
+        for event in xp {
+            if let Lv::Xp { pos, amount } = event {
+                self.lv.award(w, pos, amount);
+            }
+        }
+    }
+
     /// 结算 `lv.events` 里的事。w = 世界（玩家受伤事件的上下文用）。
     pub fn settle(&mut self, w: &dyn View) -> Vec<Show> {
         let mut out = Vec::new();
@@ -122,6 +145,8 @@ impl Game {
                 Lv::Broke { pos, id } => out.push(Show::LevelEvent { event: DESTROY_BLOCK, pos: center(pos), data: id }),
                 Lv::Pop { pos, stack } => drops.pop_resource(pos, stack),
                 Lv::Throw { pos, vel, stack } => drops.spawn_item(pos, vel, stack, 10),
+                Lv::Xp { pos, amount } => self.lv.award(&sim::mob::Land(w), pos, amount),
+                Lv::Orb { pos, value } => self.lv.spawn_orb(&sim::mob::Land(w), pos, value),
                 Lv::Scatter { pos, stack } => drops.scatter_from(pos, stack),
                 Lv::Sound { pos, name, volume, pitch } => {
                     let source = if name.starts_with("entity.lightning") { Source::Weather } else { Source::Blocks };

@@ -407,7 +407,7 @@ impl Mobs {
                 Struck::Mob(j) => {
                     let by = if shot_by_player || self.get(a.owner).is_some_and(Mob::alive) { a.owner } else { 0 };
                     let from = self.list[j].pos - vel;
-                    let (burning, worn) = (self.list[j].fire, self.worn(&self.list[j]));
+                    let burning = self.list[j].fire;
                     if dart.on_fire {
                         self.list[j].ignite(Dart::BURN as i16);
                     }
@@ -422,8 +422,11 @@ impl Mobs {
                             return false;
                         }
                         self.list[j].fire = burning;
-                    } else if !held.is_empty() || !worn.is_empty() {
-                        self.after_arrow(w.0, j, &dart, (&worn, &held), this, &src);
+                    } else {
+                        let worn = self.worn(&self.list[j]);
+                        if !held.is_empty() || !worn.is_empty() {
+                            self.after_arrow(w.0, j, &dart, (&worn, &held), this, &src);
+                        }
                     }
                     if hurt {
                         // 刚被这一箭射死的也给：消失时才起作用的效果（渗浆、盘丝、蓄风）要用
@@ -467,11 +470,14 @@ impl Mobs {
             if a.fire > 0 {
                 // 射它的已经不在了也行（`Projectile.mayInteract`）
                 let may = is_player(a.owner) || self.world.griefing || self.get(a.owner).is_none();
+                let by = if is_player(a.owner) { a.owner } else { 0 };
                 let c = (s.pos + DVec3::from_array(vel.to_array().map(|x| if x == 0.0 { 0.0 } else { x.signum() })) * 0.055).floor().as_ivec3();
                 self.out.edits.push(Box::new(move |e| {
                     let id = e.get(c);
                     if id != world::AIR && (may || matches!(kind(id), LevelKind::Candle | LevelKind::CandleCake)) {
+                        let before = std::mem::replace(&mut e.by, by);
                         e.ignite(c);
+                        e.by = before;
                     }
                 }));
             }

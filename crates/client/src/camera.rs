@@ -641,6 +641,7 @@ impl Controller {
         let p = &self.game.player;
         let eye = p.pos + DVec3::Y * p.eye_height_target() as f64;
         fx.show(self.replica.effects.take(), eye);
+        fx.picked_orbs(&mut self.replica.objects.takes);
         self.game.lv.clouds.iter().for_each(|c| fx.world.cloud(c, eye));
         self.replica.entities.tick_arrows(|at, color, n| fx.world.arrow_puff(at, color, n, eye));
         self.game.lv.thrown.iter().filter(|t| t.in_water(&*w)).for_each(|t| fx.world.thrown_bubbles(t, eye));

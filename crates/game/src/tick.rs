@@ -51,7 +51,7 @@ pub(crate) fn people<'a>(present: bool, me: &'a mut sim::player::Player, others:
 
 /// 一只生物在 `Level::bodies` 里的样子。
 fn mob_body(m: &sim::mob::Mob) -> sim::level::Body {
-    sim::level::Body { id: m.id, bbox: m.bbox(), living: m.alive(), shift: false, on_ground: m.on_ground, kind: Some(m.kind), free: m.dispenser_slots() }
+    sim::level::Body { id: m.id, bbox: m.bbox(), eye: m.eye_height() as f64, living: m.alive(), shift: false, on_ground: m.on_ground, kind: Some(m.kind), free: m.dispenser_slots() }
 }
 
 /// 玩家的装备格，按 `sim::armor::SLOTS` 的编号；马铠、鞍这些玩家没有的格子是 None。
@@ -424,9 +424,14 @@ impl Game {
     fn list_bodies(&mut self, shift: bool) {
         let list = &mut self.lv.bodies;
         list.clear();
+        let dead = &mut self.lv.dead_orb_targets;
+        dead.clear();
         // 先是不旁观、死了没过 20 刻的玩家（`tickDeath` 那时拿走身体）；事件里的下标按 [`players_in`] 分开
-        let body = |id: u32, p: &sim::player::Player, inv: &crate::inventory::Inventory, shift: bool| {
-            (p.mode != GameMode::Spectator && p.vitals.death_time < 20).then(|| sim::level::Body { id, bbox: p.bbox(), living: p.alive(), shift, on_ground: p.on_ground, kind: None, free: free_slots(inv) })
+        let mut body = |id: u32, p: &sim::player::Player, inv: &crate::inventory::Inventory, shift: bool| {
+            if p.mode != GameMode::Spectator && p.vitals.death_time >= 20 {
+                dead.push(sim::orb::Near { id, pos: p.pos, eye: p.eye_height_target() as f64, alive: false });
+            }
+            (p.mode != GameMode::Spectator && p.vitals.death_time < 20).then(|| sim::level::Body { id, bbox: p.bbox(), eye: p.eye_height_target() as f64, living: p.alive() && p.vitals.health > 0.0, shift, on_ground: p.on_ground, kind: None, free: free_slots(inv) })
         };
         if self.present {
             list.extend(body(self.id, &self.player, &self.inv, shift));
@@ -616,7 +621,7 @@ impl Game {
                         }
                     }
                 }
-                E::Explode { pos, power, ref seen, .. } => {
+                E::Explode { pos, power, ref seen, by, .. } => {
                     for i in 0..self.mobs.list.len() {
                         let d = self.mobs.list[i].pos.distance(pos) / (power as f64 * 2.0);
                         // seen 的下标不能压缩。遮挡率为零也有最低伤害，所以卸载列在这里也要跳过。
@@ -624,7 +629,7 @@ impl Game {
                             // 后面躲着的少受伤（`ServerExplosion.getSeenPercent`）；这一刻刚生出来、还没量过的当成全露着
                             let k = (1.0 - d) * seen.get(n + i).copied().unwrap_or(1.0) as f64;
                             let push = k * (1.0 - self.mobs.list[i].attribute_value(sim::attribute::EXPLOSION_KNOCKBACK_RESISTANCE));
-                            self.mobs.hurt_from(&crate::access::Sight(&*w), i, ((k * k + k) / 2.0 * 7.0 * power as f64 * 2.0 + 1.0) as f32, Cause::Explosion, 0, Some(pos), push);
+                            self.mobs.hurt_from(&crate::access::Sight(&*w), i, ((k * k + k) / 2.0 * 7.0 * power as f64 * 2.0 + 1.0) as f32, Cause::Explosion, by, Some(pos), push);
                         }
                     }
                 }

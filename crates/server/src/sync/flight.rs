@@ -76,6 +76,7 @@ impl Fly for Thing {
             Thing::Falling(f) => (f.vel, 0),
             Thing::Tnt(t) => (t.vel, t.fuse),
             Thing::Thrown(t) => (t.vel, t.life as i32),
+            Thing::Orb(o) => (o.delta, 0),
             _ => (DVec3::ZERO, 0),
         };
         Motion { pos: self.pos(), vel, on_ground: false, count }
@@ -85,6 +86,7 @@ impl Fly for Thing {
             Thing::Falling(f) => (f.pos, f.vel) = (m.pos, m.vel),
             Thing::Tnt(t) => (t.pos, t.vel, t.fuse) = (m.pos, m.vel, m.count),
             Thing::Thrown(t) => (t.pos, t.vel, t.life) = (m.pos, m.vel, m.count as u32),
+            Thing::Orb(o) => (o.pos, o.delta) = (m.pos, m.vel),
             _ => {}
         }
     }
@@ -197,6 +199,23 @@ pub(super) struct Told {
 }
 
 impl Told {
+    /// 球的方向受玩家位置影响，按固定间隔校正，不用投射物的影子预测。
+    pub(super) fn orb(&mut self, at: &mut Track, id: i32, m: &Motion, kicks: u32, to: &ConnectionHandle) {
+        if at.since < 20 && self.kicks == Some(kicks) {
+            return;
+        }
+        self.kicks = Some(kicks);
+        let moved = at.has_moved(m.pos, false);
+        if moved {
+            at.put(id, m.pos, [0.0; 2], false, to);
+        }
+        at.since = 0;
+        if moved || self.vel.distance_squared(m.vel) > 1e-7 || m.vel == DVec3::ZERO && self.vel != m.vel {
+            self.vel = m.vel;
+            let _ = to.send(ClientboundSetEntityData { id, packed_items: vec![put(super::object::MOTION, m)] });
+        }
+    }
+
     /// 刚用 `add_entity` 发过去的，速度跟着在状态里（[`put`]）。
     pub(super) fn new(m: &Motion, kicks: Option<u32>) -> Self {
         Self { vel: m.vel, kicks }
@@ -230,6 +249,16 @@ pub(super) fn put(slot: u8, m: &Motion) -> DataValue {
 
 /// 一个方向上一刻最多几格。再快的客户端走一步要看太多格子，会卡住。
 const FASTEST: f64 = 1000.0;
+
+/// 经验球每刻沿扫过的整个长方体收集碰撞盒。光限制每轴速度挡不住斜向的巨大体积。
+pub fn read_orb(v: &DataValue) -> Result<(DVec3, i32), CodecError> {
+    let (vel, count) = read(v)?;
+    // 碰撞箱宽半格，取整、相邻格和这一刻加速度都算在余量内。
+    if !sim::orb::safe_sweep(vel) {
+        return Err(CodecError(format!("经验球单刻碰撞范围过大：{vel}")));
+    }
+    Ok((vel, count))
+}
 
 /// [`put`] 写的：速度、走过几刻。
 pub fn read(v: &DataValue) -> Result<(DVec3, i32), CodecError> {
@@ -267,6 +296,14 @@ mod tests {
             let (got, n) = read(&motion(vel, 80)).unwrap();
             assert_eq!((got.to_array().map(f64::to_bits), n), (vel.to_array().map(f64::to_bits), 80));
         }
+    }
+
+    #[test]
+    fn 经验球限制碰撞体积() {
+        assert!(read_orb(&motion(DVec3::splat(FASTEST), 0)).is_err());
+        assert!(read_orb(&motion(DVec3::splat(-FASTEST), 0)).is_err());
+        assert!(read_orb(&motion(DVec3::splat(10.0), 0)).is_ok());
+        assert!(read_orb(&motion(DVec3::X * FASTEST, 0)).is_ok());
     }
 
     #[test]

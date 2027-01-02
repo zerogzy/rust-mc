@@ -40,7 +40,7 @@ impl Keys {
         self.of.clear();
     }
 
-    fn next(&mut self) -> u32 {
+    pub(crate) fn next(&mut self) -> u32 {
         self.ids.next()
     }
 }

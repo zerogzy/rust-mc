@@ -81,6 +81,8 @@ pub fn read(v: &DataValue) -> Result<Value, CodecError> {
 struct Entry {
     /// 编号会给下一个进来的人用，换了人要重新发。
     uuid: Uuid,
+    /// 本轮刚发过生成包，可能复用了刚离线的人的编号。
+    added: bool,
     at: Track,
     items: Items,
     worn: Vec<Slot>,
@@ -109,6 +111,10 @@ impl Seen {
         self.people.contains_key(&wire(Class::Player, id))
     }
 
+    pub(super) fn added(&self, id: u32) -> bool {
+        self.people.get(&wire(Class::Player, id)).is_some_and(|e| e.added)
+    }
+
     pub fn tick(&mut self) {
         for e in self.people.values_mut() {
             coast(&mut e.items);
@@ -131,6 +137,7 @@ impl Seen {
                 && e.uuid.0 == p.me.id()
             {
                 e.stamp = stamp;
+                e.added = false;
             }
         }
         // 走了的先去掉：新来的可能用他的编号
@@ -161,7 +168,7 @@ impl Seen {
                 y_head_rot: b.y_head_rot,
                 data: b.on_ground as i32,
             });
-            Entry { uuid, at: Track::new(b.pos, turn, b.on_ground), items: Items::default(), worn: Vec::new(), swings: p.swings.0, stamp }
+            Entry { uuid, added: true, at: Track::new(b.pos, turn, b.on_ground), items: Items::default(), worn: Vec::new(), swings: p.swings.0, stamp }
         });
         let (items, worn) = (b.shown(), worn(p.inv));
         let mut changed: Vec<DataValue> = items.iter().zip(&e.items).enumerate().filter(|(_, (a, b))| a != b).map(|(k, (a, _))| put_int(k, *a)).collect();

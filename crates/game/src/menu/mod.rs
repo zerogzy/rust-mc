@@ -201,6 +201,8 @@ enum Fx {
     Do(crate::ui::Do),
     /// 从模组菜单的格子里拿走了东西（`Slot.onTake`）。
     Took(sim::menu::TakeFn, Stack),
+    /// 从炉子的成品格拿走了东西。
+    Smelted(IVec3),
 }
 
 impl Container {
@@ -1101,6 +1103,12 @@ impl Container {
 
     /// 从 `r` 这一格拿走了 `s`（`Slot.onTake`）。
     fn took(&mut self, r: SlotRef, s: Stack) {
+        // FurnaceResultSlot.onTake
+        if let (Some(Menu::Furnace(p)), SlotRef::Box(2)) = (self.menu, r)
+            && s.count > 0
+        {
+            self.fx.push(Fx::Smelted(p));
+        }
         if let SlotRef::Box(k) = r
             && s.count > 0
             && let Some(f) = self.rule(k).and_then(|m| m.on_take)

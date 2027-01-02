@@ -630,6 +630,12 @@ impl Server {
         self.send_own(game, ticked);
         // 补跑的一刻只发给同进程的，等下一个整的一刻一起发
         if !extra {
+            if !game.lv.orb_takes.is_empty() {
+                game.lv.orb_takes.clear();
+                for p in &mut self.players {
+                    p.seen.object.finish_takes();
+                }
+            }
             attachment::send(game, &mut self.players, self.embedded && !self.apart, ticked);
         }
         self.send_payloads(game);

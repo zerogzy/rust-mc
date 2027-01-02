@@ -1201,17 +1201,16 @@ impl Edits<'_> {
         }
         // 生存模式：采集判断和掉落列表用记下的状态，在移除之前算（读到的方块实体是这一格现在的）
         let survival = !who.creative();
-        let list = if survival && can_harvest(who.held.clone(), id) { self.drops(p, id, who.held.clone()) } else { Vec::new() };
+        let (mut list, mut xp) = if survival && can_harvest(who.held.clone(), id) { (self.drops(p, id, who.held.clone()), self.block_xp(p, id, &who.held)) } else { (Vec::new(), 0) };
         let block_entity = self.extra_at(p);
         let keep = std::mem::replace(&mut self.set_flags, crate::behavior::UPDATE_ALL);
         self.set(p, left);
         self.set_flags = keep;
         if survival {
-            let mut list = list;
             if self.lv.hooks.has::<crate::hooks::BlockDrops>() {
-                let mut ev = crate::hooks::BlockDrops { pos: p, state: id, drops: list, actor: Some(who), block_entity };
+                let mut ev = crate::hooks::BlockDrops { pos: p, state: id, drops: list, xp, actor: Some(who), block_entity };
                 self.fire::<crate::hooks::BlockDrops>(&mut ev);
-                list = ev.drops;
+                (list, xp) = (ev.drops, ev.xp);
             }
             // Block.popResource：规则 `block_drops` 关着时不掉
             if self.lv.game_rules.on(crate::gamerules::Rule::BLOCK_DROPS) {
@@ -1220,6 +1219,7 @@ impl Edits<'_> {
                 }
             }
             self.empty_hive(p, id, &who.held);
+            self.pop_xp(p, xp);
         }
         self.fire::<crate::hooks::BlockBroken>(&mut crate::hooks::BlockBroken { pos: p, state: id, actor: Some(who) });
         self.flush();

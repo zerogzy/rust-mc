@@ -38,6 +38,7 @@ mod beside;
 mod beside_play;
 mod script_play;
 mod herd_view;
+mod orbs_view;
 mod camera;
 mod far;
 mod cloth;
@@ -295,6 +296,8 @@ mod scenario_mod_input;
 mod scenario_entity_sync;
 #[cfg(test)]
 mod scenario_world_objects_sync;
+#[cfg(test)]
+mod scenario_experience_orbs;
 #[cfg(test)]
 mod scenario_gen_delta;
 #[cfg(test)]
@@ -642,6 +645,10 @@ fn parse_args(user: user::LaunchUser, words: Vec<String>) -> Args {
     roofs_view::prepare(&mut a);
     let _ = session::EXTRA_PACKS.set(a.datapacks.clone());
     terrain_play::prepare(&mut a);
+    if let Err(e) = orbs_view::check_args(&a) {
+        eprintln!("{e}");
+        std::process::exit(2);
+    }
     beside_play::prepare(&mut a);
     parity_play::prepare(&a);
     account_play::prepare(&a);
@@ -877,6 +884,8 @@ struct App {
     beside_play: Option<beside_play::BesidePlay>,
     /// 生物走路的连拍（`beside:mobs`、`multiplayer:mobs`，见 `herd_view.rs`）。
     film: Option<herd_view::Film>,
+    /// 经验球的静物和连拍。
+    orbs_film: Option<orbs_view::Film>,
     /// 结构视图看的那个结构（`--ui-test structure:…`）。
     structure_view: Option<structure_view::Target>,
     /// 地形命令视图放的东西（`--ui-test commands:terrain`）。
@@ -2063,6 +2072,8 @@ impl App {
             }
             let sight = particles::Sight::new(&camera, self.renderer.as_ref().map_or(16.0 / 9.0, |r| r.extent().0 as f32 / r.extent().1.max(1) as f32));
             self.fx.world.emit(self.camera.replica.entities.drops(), &mut entities, &sight, cam_pos, pt, q, target, |x, y, z| st.light_at(x, y, z));
+            things::orbs(&mut entities, &self.camera.game, &self.camera.replica, &self.fx.orb_copies, eye,
+                |p| sim::Blocks::block(&WorldView(st), p.x, p.y, p.z), |x, y, z| st.light_at(x, y, z));
             if let Some(g) = self.gui.as_mut() {
                 let view = WorldView(st);
                 live::emit(&mut entities, &self.camera.game.lv, &self.camera.replica.block_entities, &self.fx.lids, &self.fx.flushed, g, |p| sim::Blocks::block(&view, p.x, p.y, p.z), cam_pos, pt, |x, y, z| st.light_at(x, y, z));
@@ -4465,6 +4476,11 @@ impl App {
             && let Some(s) = shot.take()
         {
             self.herd_shot(s);
+        }
+        if self.orbs_film.as_ref().is_some_and(|f| f.takes())
+            && let Some(s) = shot.take()
+        {
+            self.orbs_shot(s);
         }
         if self.script_play.as_ref().is_some_and(|p| p.takes())
             && let Some(s) = shot.take()
@@ -7104,6 +7120,7 @@ fn client(line: front::Line, process_start: Instant) -> Result<(), String> {
         terrain_play: None,
         beside_play: None,
         film: None,
+        orbs_film: None,
         structure_view: None,
         commands_terrain: None,
         roofs: None,
