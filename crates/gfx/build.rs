@@ -11,6 +11,9 @@ fn main() {
             continue;
         }
         let mut src = std::fs::read_to_string(&path).unwrap();
+        if src.contains("//!glint") {
+            src.push_str(include_str!("shaders/glint.inc"));
+        }
         // 第一行写着要接哪个公共片段
         if src.starts_with("//!foliage") {
             src.insert_str(0, include_str!("shaders/foliage.inc"));

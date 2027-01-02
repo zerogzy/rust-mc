@@ -1578,8 +1578,7 @@ impl Screen {
         if let Some(c) = inv.carried.clone() {
             if quick_set.len() > 1 {
                 let n = remainder.max(0) as u8;
-                let r = gui.icons.item(c.id, gui.scale, &mut gui.atlas);
-                cv.blit(r, mx - 8.0, my - 8.0, 16.0, 16.0);
+                gui.item_icon(cv, &c, mx - 8.0, my - 8.0, 0.0);
                 if n == 0 {
                     let w = gui.text_width("0");
                     gui.text(cv, "0", mx - 8.0 + 17.0 - w, my - 8.0 + 9.0, 0xFFFF_FF55, true);

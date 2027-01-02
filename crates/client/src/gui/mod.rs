@@ -159,6 +159,8 @@ mod neoforge_words_tests {
 
 pub struct Gui {
     pub atlas: Atlas,
+    /// 物品和盔甲的光效图，物品栏里的人物预览也用同一份。
+    glint: [Vec<u8>; 2],
     pub font: font::Font,
     pub icons: icons::Icons,
     pub(crate) jar: Option<assets::Jar>,
@@ -275,6 +277,7 @@ impl Gui {
         };
         let mut g = Self {
             atlas,
+            glint: Default::default(),
             font,
             icons: icons::Icons::default(),
             jar,
@@ -326,6 +329,22 @@ impl Gui {
             locked_maps: Default::default(),
             previews: Default::default(),
         };
+        for (i, name) in ["misc/enchanted_glint_item", "misc/enchanted_glint_armor"].into_iter().enumerate() {
+            let mut pixels = vec![0; 128 * 128 * 4];
+            if let Some(t) = g.texture_pixels(name).filter(|t| t.width > 0 && t.height > 0) {
+                for (n, dst) in pixels.chunks_exact_mut(4).enumerate() {
+                    let x = n % 128 * t.width as usize / 128;
+                    let y = n / 128 * t.height as usize / 128;
+                    let p = (y * t.width as usize + x) * 4;
+                    dst.copy_from_slice(&t.pixels[p..p + 4]);
+                }
+            } else if g.jar.is_some() {
+                world::log::warn(format!("读不到附魔光效贴图 {name}，只画底图"));
+            }
+            let r = g.atlas.add_raw(128, 128, pixels.clone());
+            debug_assert_eq!((r.x, r.y), (2 + 129 * i as u32, 0));
+            g.glint[i] = pixels;
+        }
         g.load_lang(lang);
         g
     }
@@ -615,6 +634,18 @@ impl Gui {
 
     /// 画一格物品（16×16）和数量。pop = 拾取弹跳（popTime − partialTick）。
     pub fn item(&mut self, cv: &mut Canvas, s: Stack, x: f32, y: f32, pop: f32) {
+        self.item_icon(cv, &s, x, y, pop);
+        let hooks = self.mod_hooks.clone().unwrap_or_else(crate::hooks::shared);
+        for f in modapi::client::item_decoration::ItemDecorations::of(&hooks, s.id) {
+            f(&mut modgfx::ModGfx::new(self, cv), &s, x as i32, y as i32);
+        }
+        item_bar(cv, &s, x, y);
+        self.item_cooldown(cv, &s, x, y);
+        self.count(cv, s.count, x, y, 0xFFFF_FFFF);
+    }
+
+    /// 只画图标，跨格拖动时余量另画。
+    fn item_icon(&mut self, cv: &mut Canvas, s: &Stack, x: f32, y: f32, pop: f32) {
         // 界面里画的东西，主人是自己
         let r = held_by(own_using(&s), || if s.broken() {
             self.icons.item_as(s.id, 1 + world::visual::BROKEN_ELYTRA as u32, self.scale, &mut self.atlas)
@@ -629,6 +660,7 @@ impl Gui {
         } else {
             self.icons.item(s.id, self.scale, &mut self.atlas)
         });
+        let first = cv.verts.len();
         if pop > 0.0 {
             // 以 (x+8, y+12) 为中心缩放：sx = 1/(1+pop/5)，sy = ((1+pop/5)+1)/2
             let k = 1.0 + pop / 5.0;
@@ -640,13 +672,16 @@ impl Gui {
         } else {
             cv.blit(r, x, y, 16.0, 16.0);
         }
-        let hooks = self.mod_hooks.clone().unwrap_or_else(crate::hooks::shared);
-        for f in modapi::client::item_decoration::ItemDecorations::of(&hooks, s.id) {
-            f(&mut modgfx::ModGfx::new(self, cv), &s, x as i32, y as i32);
+        // 裁剪以后再算局部坐标，只标记图标，不动装饰、耐久条和数量。
+        if r.w > 0 && r.h > 0 && s.has_foil() {
+            // 指南针和钟按模型正面投影，GUI 的姿势缩放 0.5，乘 8/128 后正好也是 1/8。
+            let shift = if crate::blockitem::decal(&s) { 1.0 } else { 0.0 };
+            for v in &mut cv.verts[first..] {
+                v.layer = -2.0;
+                v.color[0] = (v.uv[0] - r.x as f32) / r.w as f32;
+                v.color[1] = (v.uv[1] - r.y as f32) / r.h as f32 - shift;
+            }
         }
-        item_bar(cv, &s, x, y);
-        self.item_cooldown(cv, &s, x, y);
-        self.count(cv, s.count, x, y, 0xFFFF_FFFF);
     }
 
     /// 还在冷却的盖一层白，剩多少盖多高，从下往上（`GuiGraphicsExtractor.itemCooldown`）。
