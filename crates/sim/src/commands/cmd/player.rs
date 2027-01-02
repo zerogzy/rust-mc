@@ -236,7 +236,7 @@ fn tp_pos(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let pos = to.pos(s, c.host);
     let list = c.entities_or_self(s, a, "targets")?;
     c.all_in(c.host.level().dimension, &list)?;
-    let rot =a.opt_coords("rotation").map(|r| r.rotation(s));
+    let rot = a.opt_coords("rotation").map(|r| r.rotation(s));
     // 坐标里先俯仰后偏航
     let rel = match a.opt_coords("rotation") {
         Some(Coords::World(v)) => [v[1].0, v[0].0],

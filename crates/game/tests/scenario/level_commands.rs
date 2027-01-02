@@ -913,6 +913,7 @@ fn cross_dimension_teleports_fail_without_writing() {
     let player = rig.game.player.pos;
     for line in [
         "tp @e[type=marker] 0 80 0",
+        "tp @e[type=marker] @s",
         "tp @s @e[type=pig,limit=1]",
         "execute in rmc_test:cave run tp @s ~ ~ ~",
         "spreadplayers 0 0 1 8 false @e[type=pig]",
