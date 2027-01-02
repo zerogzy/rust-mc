@@ -152,6 +152,9 @@ pub trait Host {
     fn parked_dimension(&self, _id: EntityId) -> Option<world::Identifier> {
         None
     }
+    fn parked_eye(&self, _id: EntityId) -> Option<f64> {
+        None
+    }
     fn level_mut(&mut self) -> &mut Level;
     fn view(&self) -> &dyn View;
     fn player(&self) -> &Player;
@@ -407,6 +410,9 @@ pub struct Commands {
     tags: HashMap<EntityId, BTreeSet<String>>,
     /// 命令实体（`marker`、展示实体、`interaction`）和下一个的编号。
     things: Vec<Thing>,
+    /// 只把本世界的命令实体交给交互、渲染和同步。其余按名字保存，撤掉数据包时也不丢。
+    parked_things: BTreeMap<String, Vec<Thing>>,
+    things_dimension: Option<world::Identifier>,
     next_thing: u32,
     /// 非玩家实体的 UUID，用到时才给（design.md D2）。
     uuids: HashMap<EntityId, [i32; 4]>,
@@ -848,11 +854,18 @@ impl Commands {
         let tags: BTreeMap<String, &BTreeSet<String>> = self.tags.iter().filter_map(|(id, t)| Some((key(id)?, t))).collect();
         let uuids: BTreeMap<String, [i32; 4]> = self.uuids.iter().filter_map(|(id, u)| Some((key(id)?, *u))).collect();
         let extra: BTreeMap<String, String> = self.extra.iter().filter_map(|(id, c)| Some((key(id)?, Tag::Compound(c.clone()).to_string()))).collect();
-        let things: Vec<Value> = self
-            .things
-            .iter()
-            .map(|t| json!({ "id": t.id, "kind": t.kind.id(), "pos": t.pos.to_array(), "rot": [t.yaw, t.pitch], "data": Tag::Compound(t.data.clone()).to_string() }))
-            .collect();
+        let main = world::dimension::overworld();
+        let current = (self.things_dimension.unwrap_or(main).as_str(), &self.things);
+        let mut things = Vec::new();
+        for (dimension, list) in std::iter::once(current).chain(self.parked_things.iter().map(|(k, v)| (k.as_str(), v))) {
+            for t in list {
+                let mut entry = json!({ "id": t.id, "kind": t.kind.id(), "pos": t.pos.to_array(), "rot": [t.yaw, t.pitch], "data": Tag::Compound(t.data.clone()).to_string() });
+                if dimension != main.as_str() {
+                    entry["dimension"] = json!(dimension);
+                }
+                things.push(entry);
+            }
+        }
         let storage: BTreeMap<&String, String> = self.storage.iter().map(|(k, v)| (k, v.to_string())).collect();
         let schedule: Vec<(&String, u64)> = self.schedule.iter().map(|s| (&s.id, s.at.saturating_sub(now))).collect();
         let mut v = json!({ "scoreboard": self.scoreboard, "tags": tags, "storage": storage, "schedule": schedule, "random": self.sequences });
@@ -924,6 +937,8 @@ impl Commands {
             world::log::warn("存档的命令数据是旧写法：生物的标签和分数读不回来".to_string());
         }
         (self.things, self.next_thing) = (Vec::new(), 0);
+        self.parked_things.clear();
+        let here = self.things_dimension.unwrap_or_else(world::dimension::overworld);
         for t in part::<Vec<Value>>(v, "things") {
             let kind = t["kind"].as_str().and_then(|k| ThingKind::ALL.into_iter().find(|x| x.id() == k));
             let pos = <[f64; 3]>::deserialize(&t["pos"]).ok();
@@ -931,9 +946,14 @@ impl Commands {
             let rot = <[f32; 2]>::deserialize(&t["rot"]).unwrap_or_default();
             let data = t["data"].as_str().and_then(compound).unwrap_or_default();
             self.next_thing = self.next_thing.max(id as u32);
-            self.things.push(Thing { id: id as u32, kind, pos: pos.into(), yaw: rot[0], pitch: rot[1], data, slide: DVec3::ZERO });
+            let dimension = t["dimension"].as_str().unwrap_or("minecraft:overworld");
+            let list = if dimension == here.as_str() { &mut self.things } else { self.parked_things.entry(dimension.to_owned()).or_default() };
+            list.push(Thing { id: id as u32, kind, pos: pos.into(), yaw: rot[0], pitch: rot[1], data, slide: DVec3::ZERO });
         }
         self.things.sort_by_key(|t| t.id);
+        for list in self.parked_things.values_mut() {
+            list.sort_by_key(|t| t.id);
+        }
         // 存档里的名字 → 现在的编号；没跟着存回来的是 None
         let me = self.myself();
         let find = |key: &str| {

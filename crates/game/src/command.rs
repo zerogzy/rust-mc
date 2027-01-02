@@ -107,6 +107,16 @@ struct Seen<'a, 's, W> {
 }
 
 impl<W: EditWorld> Host for Seen<'_, '_, W> {
+    fn dimensions(&self) -> &[world::Identifier] {
+        &self.g.level_order
+    }
+    fn parked_dimension(&self, id: EntityId) -> Option<world::Identifier> {
+        self.g.parked_dimension(id)
+    }
+    fn parked_eye(&self, id: EntityId) -> Option<f64> {
+        self.g.parked_eye(id)
+    }
+
     fn dimension_kind(&self, name: &str) -> Option<&world::dimension::DimensionType> {
         self.g.dimension_kind(name)
     }

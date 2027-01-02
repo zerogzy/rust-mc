@@ -51,7 +51,7 @@ impl Place {
     pub fn load(&self, c: &mut Ctx) -> Res<Tag> {
         Ok(match self {
             // 和选择器的 `nbt=` 是同一份（`NbtPredicate.getEntityTagToCompare`），玩家有 `SelectedItem`
-            Place::Entity(e) => Tag::Compound(entity_nbt::for_test(c.cmds, c.host, *e).unwrap_or_default()),
+            Place::Entity(e) => c.beside(*e, |c| Ok(Tag::Compound(entity_nbt::for_test(c.cmds, c.host, *e).unwrap_or_default())))?,
             Place::Block(p) => {
                 let mut got = None;
                 c.host.edit(&mut |e| got = block_nbt::save(e, *p));
@@ -66,7 +66,10 @@ impl Place {
     pub fn store(&self, c: &mut Ctx, t: Tag) -> Res<()> {
         match self {
             Place::Entity(EntityId::Player(_)) => return Err(err("commands.data.entity.invalid", &[])),
-            Place::Entity(e) => entity_nbt::load(c.cmds, c.host, *e, t.as_compound().unwrap_or(&Compound::new())),
+            Place::Entity(e) => c.beside(*e, |c| {
+                entity_nbt::load(c.cmds, c.host, *e, t.as_compound().unwrap_or(&Compound::new()));
+                Ok(())
+            })?,
             Place::Block(p) => c.host.edit(&mut |e| block_nbt::load(e, *p, t.as_compound().unwrap_or(&Compound::new()))),
             Place::Storage(id) => {
                 c.cmds.storage.insert(id.clone(), t);

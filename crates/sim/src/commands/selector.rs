@@ -1,5 +1,7 @@
 //! 目标选择器，照抄原版 26.3 `commands/arguments/selector/{EntitySelectorParser,EntitySelector}`、`options/EntitySelectorOptions`
 //! （design.md D1）。选得到的是玩家、生物、掉落物和命令实体（`entity::all`）。
+//! 移植 Horizon 833aa39ae，crates/horizon-client/src/game/administration/commands/selector.rs。
+//! select_all、select_in_level 改用宿主访问各维度，按本局实际打开的次序合并。
 
 use super::advancement::Want;
 use super::args::{Bounds, KindSet, read_id};
@@ -397,32 +399,77 @@ impl Selector {
         self.limit <= 1
     }
 
-    /// `findEntities`；`players` 为真时是 `findPlayers`。
+    /// EntitySelectorOptions 设置了位置、范围或距离时才限于一个世界。
+    fn world_limited(&self) -> bool {
+        self.distance.is_some() || self.origin.iter().chain(&self.delta).any(Option::is_some)
+    }
+
     pub fn find(&self, c: &mut Commands, host: &mut dyn Host, s: &Source, players: bool) -> Res<Vec<EntityId>> {
         if self.at && s.level < PermissionLevel::Gamemasters {
             return Err(err("argument.entity.selector.not_allowed", &[]));
         }
+        let here = host.level().dimension;
+        if host.dimensions().is_empty() || (!self.current && self.world_limited()) {
+            return Ok(self.select_all(c, host, s, players, &[here]));
+        }
+        if self.current {
+            let Some(id) = s.entity else { return Ok(Vec::new()) };
+            let dim = entity::resident(c, host, id);
+            return Ok(self.select_all(c, host, s, players, &[dim]));
+        }
+        let dims = host.dimensions().to_vec();
+        Ok(self.select_all(c, host, s, players, &dims))
+    }
+
+    fn select_all(&self, c: &mut Commands, host: &mut dyn Host, s: &Source, players: bool, dims: &[world::Identifier]) -> Vec<EntityId> {
+        let mut found = Vec::new();
+        for &dim in dims {
+            if self.order == Order::Arbitrary && found.len() >= self.limit {
+                break;
+            }
+            let mut collect = |c: &mut Commands, host: &mut dyn Host| self.select_in_level(c, host, s, players, &mut found);
+            if dim == host.level().dimension {
+                collect(c, host);
+            } else {
+                host.visit_dimension(dim, c, &mut collect);
+            }
+        }
+        match self.order {
+            Order::Arbitrary => {}
+            Order::Nearest => found.sort_by(|a, b| a.1.total_cmp(&b.1)),
+            Order::Furthest => found.sort_by(|a, b| b.1.total_cmp(&a.1)),
+            Order::Random => {
+                for i in (1..found.len()).rev() {
+                    found.swap(i, host.level_mut().int(i as i32 + 1) as usize);
+                }
+            }
+        }
+        found.into_iter().take(self.limit).map(|(id, _)| id).collect()
+    }
+
+    fn select_in_level(&self, c: &mut Commands, host: &mut dyn Host, s: &Source, players: bool, found: &mut Vec<(EntityId, f64)>) {
         if let Some(n) = &self.name {
             // PlayerList.getPlayerByName 不分大小写
             let id = host.ids().into_iter().find(|id| c.person(*id).is_some_and(|m| m.name.eq_ignore_ascii_case(n)));
-            return Ok(id.map(EntityId::Player).into_iter().collect());
+            found.extend(id.map(|n| (EntityId::Player(n), 0.0)));
+            return;
         }
         if let Some(u) = self.uuid {
             let id = c.by_uuid(u).filter(|id| (!players || id.is_player()) && entity::get(c, host, *id).is_some());
-            return Ok(id.into_iter().collect());
+            found.extend(id.map(|e| (e, 0.0)));
+            return;
         }
         let players = players || !self.entities;
         let at = DVec3::new(self.origin[0].unwrap_or(s.pos.x), self.origin[1].unwrap_or(s.pos.y), self.origin[2].unwrap_or(s.pos.z));
         let area = self.area().map(|(min, max)| Aabb { min: min + at, max: max + at });
         if self.current {
             let e = s.entity.filter(|e| !players || e.is_player()).and_then(|e| entity::get(c, host, e));
-            return Ok(match e {
-                Some(e) if self.fits(c, host, &e, at, &area) => vec![e.id],
-                _ => Vec::new(),
-            });
+            if let Some(e) = e.filter(|e| self.fits(c, host, e, at, &area)) {
+                found.push((e.id, 0.0));
+            }
+            return;
         }
         let stop = if self.order == Order::Arbitrary { self.limit } else { usize::MAX };
-        let mut found: Vec<(EntityId, f64)> = Vec::new();
         let list = if players { entity::players(host) } else { entity::all(c, host) };
         for e in list {
             if found.len() >= stop {
@@ -434,19 +481,6 @@ impl Selector {
                 found.push((e.id, e.pos.distance_squared(at)));
             }
         }
-        match self.order {
-            Order::Arbitrary => {}
-            Order::Nearest => found.sort_by(|a, b| a.1.total_cmp(&b.1)),
-            Order::Furthest => found.sort_by(|a, b| b.1.total_cmp(&a.1)),
-            // Collections.shuffle
-            Order::Random => {
-                for i in (1..found.len()).rev() {
-                    found.swap(i, host.level_mut().int(i as i32 + 1) as usize);
-                }
-            }
-        }
-        found.truncate(self.limit);
-        Ok(found.into_iter().map(|e| e.0).collect())
     }
 
     fn fits(&self, c: &mut Commands, host: &mut dyn Host, e: &Entity, at: DVec3, area: &Option<Aabb>) -> bool {

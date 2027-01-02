@@ -132,6 +132,17 @@ pub(crate) fn thing(t: &Thing) -> Entity {
     Entity { id: EntityId::Thing(t.id), pos: t.pos, yaw: t.yaw, pitch: t.pitch, eye: h * 0.85, bbox: boxed(t.pos, w, h), ty: EType::Thing(t.kind), mode: None }
 }
 
+/// 按全局编号查归属。没有该实体时仍由当前世界的查找返回空。
+pub(crate) fn resident(c: &Commands, host: &dyn Host, id: EntityId) -> world::Identifier {
+    let here = host.level().dimension;
+    if let EntityId::Thing(n) = id {
+        return host.dimensions().iter().copied().find(|dim| {
+            c.parked_things.get(dim.as_str()).is_some_and(|v| v.binary_search_by_key(&n, |t| t.id).is_ok())
+        }).unwrap_or(here);
+    }
+    host.parked_dimension(id).unwrap_or(here)
+}
+
 /// 找一个实体；已经没有了是 None。
 pub(crate) fn get(c: &Commands, host: &dyn Host, id: EntityId) -> Option<Entity> {
     match id {
@@ -144,6 +155,9 @@ pub(crate) fn get(c: &Commands, host: &dyn Host, id: EntityId) -> Option<Entity>
 
 /// 眼睛的高度（`getEyeHeight`），给 `anchored eyes` 用。命令实体的不算（只有 `interaction` 不是 0）。
 pub(crate) fn eye(host: &dyn Host, id: EntityId) -> f64 {
+    if let Some(height) = host.parked_eye(id) {
+        return height;
+    }
     match id {
         EntityId::Player(n) => host.body(n).map_or(0.0, |p| player(n, p).eye),
         EntityId::Mob(n) => host.mobs().get(n).map_or(0.0, |m| mob(m).eye),

@@ -134,7 +134,12 @@ impl<'a> Ctx<'a> {
     }
 
     /// 让 `e` 换到上面来跑 `f`，见 [`entity::on`]。
-    pub fn on<R>(&mut self, e: EntityId, f: impl FnOnce(&mut Self) -> R) -> R {
+    pub fn on<R>(&mut self, e: EntityId, f: impl FnOnce(&mut Ctx) -> R) -> R {
+        // 玩家所在的世界必须是宿主已打开、能切入的世界。进入之前目标已经由宿主确认。
+        self.beside(e, |c| Ok(c.on_here(e, f))).expect("在场玩家的世界应当可以访问")
+    }
+
+    fn on_here<R>(&mut self, e: EntityId, f: impl FnOnce(&mut Self) -> R) -> R {
         let back = entity::turn(self.cmds, self.host, e);
         let r = f(self);
         if let Some(b) = back {
@@ -173,15 +178,20 @@ impl<'a> Ctx<'a> {
         result.unwrap_or_else(|| Err(err("argument.dimension.invalid", &[dimension.as_str()])))
     }
 
+    /// Horizon execute.rs 的 beside：只在访问目标期间换到它的世界。
+    pub fn beside<R>(&mut self, id: EntityId, f: impl FnOnce(&mut Ctx) -> Res<R>) -> Res<R> {
+        self.in_dimension(entity::resident(self.cmds, self.host, id), f)
+    }
+
     fn on_source<R>(&mut self, s: &Source, f: impl FnOnce(&mut Ctx) -> Res<R>) -> Res<R> {
         self.in_dimension(s.dimension, |c| match s.entity {
-            Some(e) => c.on_settled(e, f),
-            None => f(c),
+            Some(e) if e.is_player() && c.host.parked_dimension(e).is_none() => c.on_settled(e, f),
+            _ => f(c),
         })
     }
 
     /// 同 [`Self::on`]，`f` 里记下的事（受伤、合成、物品栏变了）算换上来的那个人的：换之前、换回去之前各结算一次。
-    pub fn on_settled<R>(&mut self, e: EntityId, f: impl FnOnce(&mut Self) -> R) -> R {
+    pub fn on_settled<R>(&mut self, e: EntityId, f: impl FnOnce(&mut Ctx) -> R) -> R {
         if !e.is_player() || e == self.cmds.myself() {
             return f(self);
         }
@@ -194,10 +204,10 @@ impl<'a> Ctx<'a> {
     }
 
     /// 让这几个玩家依次换到上面来跑 `f`，数各人的结果。前面的人做完了，后面的报错也不退回去，同原版。
-    pub fn each(&mut self, who: &[EntityId], mut f: impl FnMut(&mut Self) -> Res<i32>) -> Res<Tally> {
+    pub fn each(&mut self, who: &[EntityId], mut f: impl FnMut(&mut Ctx) -> Res<i32>) -> Res<Tally> {
         let mut tally = Tally::default();
         for &e in who {
-            let n = self.on_settled(e, &mut f)?;
+            let n = self.beside(e, |c| c.on_settled(e, &mut f))?;
             tally.add(Who::Entity(e), n);
         }
         Ok(tally)

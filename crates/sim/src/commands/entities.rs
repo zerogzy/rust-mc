@@ -399,6 +399,15 @@ impl Commands {
         &self.things
     }
 
+    /// 只换命令实体。编号、标签和计分板全服共享。
+    pub fn turn_things(&mut self, from: world::Identifier, to: world::Identifier) {
+        self.things_dimension = Some(to);
+        if !self.things.is_empty() {
+            self.parked_things.insert(from.to_string(), std::mem::take(&mut self.things));
+        }
+        self.things = self.parked_things.remove(to.as_str()).unwrap_or_default();
+    }
+
     /// 联机的影子：整份换成收到的，按编号排好的。
     pub fn show_things(&mut self, things: Vec<Thing>) {
         self.things = things;
@@ -596,6 +605,21 @@ mod tests {
         assert_eq!(u, [-1608632253, -450807400, -1786055591, -2146546415]);
         assert_eq!(uuid_text(u), "a01e3843-e521-3998-958a-f459800e4d11");
         assert_eq!(parse_uuid(&uuid_text(u)), Some(u));
+    }
+
+    #[test]
+    fn old_markers_belong_to_overworld() {
+        let mut engine = Commands::default();
+        let id = engine.add_thing(ThingKind::Marker, DVec3::ZERO);
+        let saved = engine.save(&[], &[], 0);
+        assert!(saved["things"][0].get("dimension").is_none());
+        engine.restore(&saved, &[], &[], 0);
+        assert_eq!(engine.things()[0].id, id);
+        let cave = world::Identifier::parse("rmc_test:cave").unwrap();
+        engine.turn_things(world::dimension::overworld(), cave);
+        assert!(engine.things().is_empty());
+        engine.turn_things(cave, world::dimension::overworld());
+        assert_eq!(engine.things()[0].id, id);
     }
 
     #[test]

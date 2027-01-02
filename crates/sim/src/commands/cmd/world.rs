@@ -207,35 +207,38 @@ fn kill(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let book = c.cmds.lib.book.clone();
     let cause = book.loot.damage_type("minecraft:generic_kill").map_or(Cause::Void, |ty| Cause::Typed(Typed { ty, by: By::Nobody }));
     for e in c.entities_or_self(s, a, "targets")? {
-        tally.add(Who::Shown(c.name(e)), 1);
-        match e {
-            EntityId::Player(n) => {
-                let Some(p) = c.host.body_mut(n) else { continue };
-                // genericKill 不看无敌时间，也不看是什么模式
-                let mode = std::mem::replace(&mut p.mode, GameMode::Survival);
-                p.vitals.cooldown = 0;
-                p.hurt(cause, f32::MAX);
-                p.mode = mode;
-            }
-            EntityId::Mob(id) => c.host.with_mobs(&mut |mobs, v| {
-                let Some(i) = mobs.find(id) else { return };
-                let m = &mut mobs.list[i];
-                // 自己管挨打的（模组的稻草人）：直接没了
-                if m.kind.struck().is_some() {
-                    m.death = 20;
-                    return;
+        c.beside(e, |c| {
+            tally.add(Who::Shown(c.name(e)), 1);
+            match e {
+                EntityId::Player(n) => {
+                    let Some(p) = c.host.body_mut(n) else { return Ok(()) };
+                    // genericKill 不看无敌时间，也不看是什么模式
+                    let mode = std::mem::replace(&mut p.mode, GameMode::Survival);
+                    p.vitals.cooldown = 0;
+                    p.hurt(cause, f32::MAX);
+                    p.mode = mode;
                 }
-                m.invul = 0;
-                m.effects.retain(|e| e.effect != Effect::Resistance);
-                mobs.hurt(v, i, f32::MAX, 0, None, 0.0);
-            }),
-            // Entity.kill：直接去掉
-            EntityId::Item(id) => {
-                c.host.remove_item(id);
-                c.cmds.forget(e);
+                EntityId::Mob(id) => c.host.with_mobs(&mut |mobs, v| {
+                    let Some(i) = mobs.find(id) else { return };
+                    let m = &mut mobs.list[i];
+                    // 自己管挨打的（模组的稻草人）：直接没了
+                    if m.kind.struck().is_some() {
+                        m.death = 20;
+                        return;
+                    }
+                    m.invul = 0;
+                    m.effects.retain(|e| e.effect != Effect::Resistance);
+                    mobs.hurt(v, i, f32::MAX, 0, None, 0.0);
+                }),
+                // Entity.kill：直接去掉
+                EntityId::Item(id) => {
+                    c.host.remove_item(id);
+                    c.cmds.forget(e);
+                }
+                EntityId::Thing(_) => c.cmds.forget(e),
             }
-            EntityId::Thing(_) => c.cmds.forget(e),
-        }
+            Ok(())
+        })?;
     }
     tally.send(c, s, None, ["commands.kill.success.single", "commands.kill.success.multiple"], |who, _| vec![who.clone()])
 }

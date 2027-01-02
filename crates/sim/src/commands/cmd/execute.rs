@@ -51,26 +51,33 @@ pub fn node() -> Node {
 // ---------------- 换执行者 ----------------
 
 /// 每个选到的实体一个。
-fn each(c: &mut Ctx, s: &Source, a: &Args, f: impl Fn(&dyn Host, &entity::Entity) -> Source) -> Res<Vec<Source>> {
+fn each(c: &mut Ctx, s: &Source, a: &Args, f: impl Fn(&dyn Host, &entity::Entity, ::world::Identifier) -> Source) -> Res<Vec<Source>> {
     let found = c.find(s, a.target("targets")?)?;
-    Ok(found.into_iter().filter_map(|e| entity::get(c.cmds, c.host, e)).map(|e| f(c.host, &e)).collect())
+    let mut out = Vec::new();
+    for id in found {
+        let dim = entity::resident(c.cmds, c.host, id);
+        if let Some(e) = c.in_dimension(dim, |c| Ok(entity::get(c.cmds, c.host, id)))? {
+            out.push(f(c.host, &e, dim));
+        }
+    }
+    Ok(out)
 }
 
 fn as_(c: &mut Ctx, s: &Source, a: &Args) -> Res<Vec<Source>> {
-    each(c, s, a, |_, e| s.with(|s| s.entity = Some(e.id)))
+    each(c, s, a, |_, e, _| s.with(|s| s.entity = Some(e.id)))
 }
 fn at(c: &mut Ctx, s: &Source, a: &Args) -> Res<Vec<Source>> {
-    each(c, s, a, |_, e| s.at(e))
+    each(c, s, a, |_, e, dim| s.at(e).with(|s| s.dimension = dim))
 }
 fn positioned_as(c: &mut Ctx, s: &Source, a: &Args) -> Res<Vec<Source>> {
-    each(c, s, a, |_, e| s.with(|s| s.pos = e.pos))
+    each(c, s, a, |_, e, _| s.with(|s| s.pos = e.pos))
 }
 fn rotated_as(c: &mut Ctx, s: &Source, a: &Args) -> Res<Vec<Source>> {
-    each(c, s, a, |_, e| s.with(|s| (s.yaw, s.pitch) = (e.yaw, e.pitch)))
+    each(c, s, a, |_, e, _| s.with(|s| (s.yaw, s.pitch) = (e.yaw, e.pitch)))
 }
 fn facing_entity(c: &mut Ctx, s: &Source, a: &Args) -> Res<Vec<Source>> {
     let anchor = a.anchor("anchor")?;
-    each(c, s, a, |host, e| s.facing(host, crate::commands::coords::anchored(e, anchor)))
+    each(c, s, a, |host, e, _| s.facing(host, crate::commands::coords::anchored(e, anchor)))
 }
 fn positioned(c: &mut Ctx, s: &Source, a: &Args) -> Res<Vec<Source>> {
     let pos = a.coords("pos")?.pos(s, c.host);

@@ -44,6 +44,8 @@ pub struct Game {
     pub drops: Drops,
     /// 没轮到的世界，见 [`crate::levels`]。加每个世界一份的字段时 [`crate::levels::Parked`] 里也要加。
     pub(crate) elsewhere: Vec<crate::levels::Parked>,
+    /// 多世界时的打开顺序。临时换上任何一个世界都不影响选择器遍历的次序。
+    pub(crate) level_order: Vec<world::Identifier>,
     /// 这个世界连续几刻没有玩家、也没有强制加载的区块（`ServerLevel.emptyTime`）。
     pub(crate) empty: u32,
     pub time: Time,
@@ -138,6 +140,7 @@ impl Game {
             mobs: sim::mob::Mobs::new(1),
             drops: Drops::new(),
             elsewhere: Vec::new(),
+            level_order: Vec::new(),
             empty: 0,
             time: Time::new(0.0),
             ticks: 0,

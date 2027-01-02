@@ -199,7 +199,7 @@ fn save_here(cmds: &mut Commands, host: &mut dyn Host, id: EntityId) -> Option<C
                 ("foodExhaustionLevel".to_string(), Tag::Float(v.exhaustion)),
                 ("foodTickTimer".to_string(), Tag::Int(v.food_timer)),
                 ("playerGameType".to_string(), Tag::Int(mode)),
-                ("Dimension".to_string(), Tag::String("minecraft:overworld".into())),
+                ("Dimension".to_string(), Tag::String(host.level().dimension.to_string())),
                 ("SelectedItemSlot".to_string(), Tag::Int(host.selected() as i32)),
                 ("XpLevel".to_string(), Tag::Int(p.xp.level)),
                 ("XpP".to_string(), Tag::Float(p.xp.progress)),
