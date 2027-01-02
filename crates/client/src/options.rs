@@ -2,6 +2,11 @@
 //! 只列真的会起作用的选项；原版里还没有对应功能的不放。
 
 use serde::{Deserialize, Serialize};
+
+fn attack_mode<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u8, D::Error> {
+    let value = serde_json::Value::deserialize(d)?;
+    Ok(value.as_i64().map_or(1, |id| id.rem_euclid(3) as u8))
+}
 use std::collections::BTreeMap;
 use winit::keyboard::KeyCode;
 
@@ -296,6 +301,7 @@ pub struct Options {
     pub sprint_window: i32,
     pub bob_view: bool,
     /// AttackIndicatorStatus：关闭、准星、快捷栏。
+    #[serde(deserialize_with = "attack_mode")]
     pub attack_indicator: u8,
     pub fov_effect: f32,
     pub panorama_speed: f32,

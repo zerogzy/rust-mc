@@ -71,6 +71,7 @@ pub struct Interact {
     pub look: Option<Look>,
     /// 指着动物、展示框时离多远。
     aimed: Option<f64>,
+    aim_point: Option<DVec3>,
 }
 
 impl Interact {
@@ -267,6 +268,7 @@ impl Interact {
     /// 准星指着的是动物还是方块：动物更近就不算指着方块（entity_interaction_range：生存 3、创造 5）。
     fn aim(&mut self, p: &Player, lv: &Level, b: &Beasts) {
         (self.tick_mob, self.tick_thing, self.aimed, self.aimed_mob) = (None, None, None, 0);
+        self.aim_point = None;
         if p.mode == GameMode::Spectator {
             return;
         }
@@ -290,15 +292,23 @@ impl Interact {
         }
         self.aimed = self.off_block().then_some(near);
         self.aimed_mob = self.tick_mob.unwrap_or(0);
+        self.aim_point = self.aimed.map(|d| eye + dir * d);
     }
 
     /// 准星指着哪只动物、哪个方块。
     pub fn mob(&self) -> u32 {
         self.aimed_mob
     }
-    /// aim 已按交互距离、存活状态和方块遮挡筛过，物品展示框和拴绳结不是活体。
-    pub fn living_target(&self) -> bool {
-        self.tick_mob.is_some() || matches!(self.tick_thing, Some((Pointed::Player(_) | Pointed::Stand(_), _)))
+    /// 拾取和画面之间可能收到了死亡或移除消息，画满蓄力图案前再查一次。
+    pub fn living_target(&self, camera: &crate::camera::Controller) -> Option<f64> {
+        let g = &camera.game;
+        let alive = match self.tick_thing {
+            Some((Pointed::Player(id), _)) => camera.replica.entities.people.list().iter().any(|p| p.id == id && p.player.alive() && p.player.mode != GameMode::Spectator),
+            Some((Pointed::Stand(i), _)) => g.lv.stands.get(i).is_some(),
+            _ => self.tick_mob.is_some_and(|id| g.mobs.get(id).is_some_and(|m| m.alive())),
+        };
+        let eye = g.player.pos + DVec3::Y * g.player.eye_height_target() as f64;
+        Some(self.aim_point.filter(|_| alive)?.distance(eye))
     }
     pub fn hit(&self) -> Option<&BlockHit> {
         self.tick_hit.as_ref()

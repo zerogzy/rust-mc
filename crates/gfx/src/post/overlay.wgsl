@@ -130,16 +130,16 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         }
     }
 
-    if (flags & 2u) != 0u && CROSS_W > 0u {
+    if (flags & 10u) != 0u && CROSS_W > 0u {
         let s = f32(max((flags >> 4u) & 15u, 1u));
         let gw = ceil(frame.resolution.x / s);
         let gh = ceil(frame.resolution.y / s);
         let x0 = floor((gw - f32(CROSS_W)) / 2.0);
         let y0 = floor((gh - f32(CROSS_H)) / 2.0);
         let off = u32(frame.env[5].w);
-        let shift = vec2<f32>(vec2<i32>(i32(off >> 12u), i32(off & 4095u)) - 2048);
+        let shift = select(vec2<f32>(0.0), vec2<f32>(vec2<i32>(i32(off >> 12u), i32(off & 4095u)) - 2048), (flags & 2u) != 0u);
         let g = floor((vec2<f32>(id.xy) - shift) / s) - vec2(x0, y0);
-        if g.x >= 0.0 && g.y >= 0.0 && g.x < f32(CROSS_W) && g.y < f32(CROSS_H) {
+        if (flags & 2u) != 0u && g.x >= 0.0 && g.y >= 0.0 && g.x < f32(CROSS_W) && g.y < f32(CROSS_H) {
             c = invert_sprite(c, u32(g.y) * CROSS_W + u32(g.x));
         }
         // Hud.extractCrosshair：准星图后接两张 16×4 的进度图和一张 16×16 满蓄力图。
