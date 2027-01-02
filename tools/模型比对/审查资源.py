@@ -2,7 +2,7 @@
 
 用法：python -I tools\\模型比对\\审查资源.py <names.txt> <输出目录>
 names.txt 由 engine 的 world 测试 dump_names 生成（每行 "b 名字" / "i 名字"）。
-只读 crates\\assets\\data\\*.bin 和 26.3 jar，不改任何东西。
+只读内置叠加包、AUDIT_EXTRA 指定的包和 26.3 jar，报告写入输出目录。
 """
 import io
 import json
@@ -16,20 +16,33 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 DATA = os.environ.get("AUDIT_DATA") or os.path.join(ROOT, "crates", "assets", "data")
 TECH = os.environ.get("AUDIT_TECH")  # 换一份 tech.bin（试跑导出脚本的结果）
 JAR = os.path.join(os.environ["USERPROFILE"], "horizon-tools", "minecraft-26.3", "versions", "26.3", "26.3.jar")
-# 顺序和 assets/src/lib.rs 的 EXTRA 一样，后面的盖前面的
-BINS = ["food", "tech"]
-MOD_OF = {"food": "食物模组", "tech": "科技模组", "jar": "原版", "create": "机械动力"}
-# 还没进引擎的包（比如 C 做好、等 A 接的 create.bin）：AUDIT_EXTRA=路径1;路径2，名字取文件名，叠在最后
-EXTRA_BINS = {os.path.splitext(os.path.basename(x))[0]: x for x in os.environ.get("AUDIT_EXTRA", "").split(";") if x}
-BINS = BINS + list(EXTRA_BINS)
+
+
+def packs():
+    """先按 assets/src/lib.rs 的 EXTRA 读内置包，再按环境变量指定的顺序叠加。"""
+    yield "科技模组", TECH or os.path.join(DATA, "tech.bin")
+    used = {"原版", "科技模组"}
+    for path in os.environ.get("AUDIT_EXTRA", "").split(";"):
+        if not path:
+            continue
+        stem = os.path.splitext(os.path.basename(path))[0]
+        label = stem
+        index = 1
+        while label in used:
+            index += 1
+            label = f"{stem}#{index}"
+        used.add(label)
+        yield label, path
+
 
 names_file, out_dir = sys.argv[1], sys.argv[2]
 os.makedirs(out_dir, exist_ok=True)
 
 overlay = {}       # 名字 -> (bin, bytes)
 collide = []       # (名字, 先前 bin, 后来 bin)
-for b in BINS:
-    d = open(EXTRA_BINS[b] if b in EXTRA_BINS else TECH if (b == "tech" and TECH) else os.path.join(DATA, b + ".bin"), "rb").read()
+for b, path in packs():
+    with open(path, "rb") as pack:
+        d = pack.read()
     n, = struct.unpack_from("<H", d, 0)
     at = 2
     for _ in range(n):
@@ -51,7 +64,7 @@ def read(path):
         return overlay[path]
     full = "assets/minecraft/" + path
     if full in jar_names:
-        return ("jar", jar.read(full))
+        return ("原版", jar.read(full))
     return None
 
 
@@ -231,17 +244,17 @@ for line in open(names_file, encoding="utf-8"):
 block_src = {}
 for b in blocks:
     src, st = js(f"blockstates/{b}.json")
-    block_src[b] = MOD_OF.get(src, "?") if src else "?"
+    block_src[b] = src or "?"
     if st is None:
         problems["方块没有 blockstates 文件（走引擎特殊画法或看不见）"].append(("?", b, ""))
         continue
     if st == "BAD":
-        problems["blockstates 解析失败"].append((MOD_OF[src], b, ""))
+        problems["blockstates 解析失败"].append((src, b, ""))
         continue
     ms = set()
     models_in_states(st, ms)
     for m in sorted(ms):
-        check_model(m, "方块 " + b, MOD_OF[src])
+        check_model(m, "方块 " + b, src)
 
 for i in items:
     src, v = js(f"items/{i}.json")
@@ -249,19 +262,19 @@ for i in items:
         problems["物品没有 items 定义文件"].append((block_src.get(i, "?"), i, ""))
         continue
     if v == "BAD":
-        problems["items 定义解析失败"].append((MOD_OF[src], i, ""))
+        problems["items 定义解析失败"].append((src, i, ""))
         continue
     ms, bases = set(), set()
     models_in_item(v.get("model"), ms, bases)
     if not ms and not bases:
-        problems["物品定义里找不到模型"].append((MOD_OF[src], i, json.dumps(v)[:120]))
+        problems["物品定义里找不到模型"].append((src, i, json.dumps(v)[:120]))
     for m in sorted(ms):
-        check_model(m, "物品 " + i, MOD_OF[src])
+        check_model(m, "物品 " + i, src)
 
 # 贴图本身
 for t, n in used_tex.items():
     src, w, h, anim = texinfo(t)
-    s = MOD_OF.get(src, src)
+    s = src
     if w < 0:
         problems["贴图不是 PNG / 读不出尺寸"].append((s, t, n))
         continue
@@ -273,7 +286,7 @@ for t, n in used_tex.items():
         problems["方块贴图不是正方形且没 mcmeta（可能是没登记的动画条）"].append((s, t, f"{w}×{h}"))
 
 for name, a, b in collide:
-    problems["叠加包同名文件互相覆盖（模组命名空间被压平）"].append((f"{MOD_OF[a]}→{MOD_OF[b]}", name, ""))
+    problems["叠加包同名文件互相覆盖（模组命名空间被压平）"].append((f"{a}→{b}", name, ""))
 
 # 写报告
 order = sorted(problems, key=lambda k: -len(problems[k]))

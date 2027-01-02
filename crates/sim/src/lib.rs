@@ -38,6 +38,7 @@ pub mod grow;
 mod grower;
 pub mod hooks;
 pub mod ids;
+mod foil;
 pub mod item;
 pub mod item_behavior;
 pub mod item_modifiers;

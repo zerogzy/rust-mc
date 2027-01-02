@@ -7,6 +7,12 @@ use crate::mem::{Buffer, Image, Location, immediate};
 use ash::vk;
 
 pub const ATLAS: [u32; 2] = [4096, 2048];
+
+/// 26.3 TextureTransform.setupGlintTexturing 默认速度 0.5，每毫秒前进 4，先按两个周期的最小公倍数取余。
+pub fn glint_ticks() -> f32 {
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    ((START.get_or_init(std::time::Instant::now).elapsed().as_millis() * 4) % 330_000) as f32
+}
 pub const FORMAT: vk::Format = vk::Format::R8G8B8A8_UNORM;
 const VERT_BYTES: u64 = 4 * 1024 * 1024;
 /// 图集一帧最多传多少，超过的那几张不传。
@@ -283,7 +289,7 @@ impl GuiRenderer {
                 let bytes = std::slice::from_raw_parts(draw.verts.as_ptr().cast::<u8>(), n as usize);
                 self.verts.write(frame as u64 * VERT_BYTES, bytes);
             }
-            let u = [extent.width as f32, extent.height as f32, 1.0 / ATLAS[0] as f32, 1.0 / ATLAS[1] as f32];
+            let u = [extent.width as f32, extent.height as f32, glint_ticks(), 0.0];
             let ub: &[u8] = std::slice::from_raw_parts(u.as_ptr().cast(), 16);
             self.uniforms.write(frame as u64 * 256, ub);
         }

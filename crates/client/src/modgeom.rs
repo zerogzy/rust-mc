@@ -58,6 +58,9 @@ impl WorldGraphics for Geometry<'_> {
     fn entity(&mut self, mob: &Mob, pose: Mat4) {
         self.base.entity(mob, pose);
     }
+    fn armor_foil_face(&mut self, q: &modapi::client::baked::WorldQuad) {
+        self.base.armor_foil_face(q);
+    }
     fn face(&mut self, q: &modapi::client::baked::WorldQuad) {
         self.base.face(q);
     }

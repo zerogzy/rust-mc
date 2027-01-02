@@ -8,6 +8,7 @@ struct EntityFrame {
     hand_proj: mat4x4<f32>,
     light0: vec4<f32>, // w = 这一帧抖动的 x（裁剪空间）
     light1: vec4<f32>, // w = 抖动的 y
+    ticks: f32, // //!glint
 }
 
 @group(0) @binding(0) var<uniform> frame: EntityFrame;
@@ -29,6 +30,8 @@ struct VOut {
     @location(2) color: vec4<f32>,
     @location(3) light: vec2<f32>,
     @location(4) @interpolate(flat) info: vec4<u32>,
+    @location(5) @interpolate(flat) foil: u32,
+    @location(6) foil_uv: vec2<f32>,
 }
 
 struct GOut {
@@ -67,6 +70,18 @@ fn vs_main(
     o.color = color;
     o.light = light;
     o.info = info;
+    o.foil = (info.z >> 8u) & 3u;
+    o.foil_uv = uv;
+    if info.x == 3u && o.foil == 1u {
+        o.foil_uv = vec2<f32>(f32(info.y & 65535u), f32(info.y >> 16u)) / 65535.0;
+    }
+    if info.x == 0u && o.foil == 2u {
+        o.foil_uv = vec2<f32>(f32(info.y & 65535u), f32(info.y >> 16u)) / 64.0;
+    }
+    if o.foil == 3u {
+        o.foil_uv = (vec2(f32((info.z >> 10u) & 2047u), f32(info.z >> 21u)) - 1024.0) / 4096.0;
+    }
+    o.info.z = info.z & 255u;
     return o;
 }
 
@@ -134,6 +149,16 @@ fn shade(v: VOut) -> GOut {
     return o;
 }
 
+fn painted(v: VOut, rgb: vec3<f32>) -> vec3<f32> {
+    if v.foil == 0u { return rgb; }
+    // 物品用单张模型的坐标，成人盔甲贴在 64×64 层的上半张。
+    let armor = v.foil == 2u;
+    // RenderTypes.itemCutoutGlint：8 倍图集坐标。16 像素的普通物品和界面图标同密度，大图为 64 像素。
+    let item_scale = select(0.5, 0.125, v.info.x == 1u);
+    let scale = select(select(vec2(item_scale), vec2(0.16, 0.32), armor), vec2(1.0), v.foil == 3u);
+    return rgb + glint_rgb(gui_atlas, glint_uv(v.foil_uv * scale, frame.ticks), armor);
+}
+
 @fragment
 fn fs_main(v: VOut) -> GOut {
     let c = texel(v);
@@ -141,7 +166,7 @@ fn fs_main(v: VOut) -> GOut {
         discard;
     }
     var o = shade(v);
-    o.albedo = vec4(to_linear(to_srgb(c.rgb) * v.color.rgb), 1.0);
+    o.albedo = vec4(to_linear(painted(v, to_srgb(c.rgb) * v.color.rgb)), 1.0);
     return o;
 }
 
@@ -155,7 +180,7 @@ fn fs_glass(v: VOut) -> GOut {
         discard;
     }
     var o = shade(v);
-    var rgb = to_srgb(c.rgb) * v.color.rgb;
+    var rgb = painted(v, to_srgb(c.rgb) * v.color.rgb);
     if v.info.w >= 2u {
         // 满亮（LightTexture.FULL_BRIGHT）
         o.light = vec4(1.0, 1.0, 1.0, o.light.w);
