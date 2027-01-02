@@ -911,6 +911,31 @@ fn ride_tick_keeps_parked_display_and_marker_passengers_linked() {
 }
 
 #[test]
+fn in_keeps_rotation_and_at_takes_the_targets_rotation() {
+    let mut rig = Rig::with_columns(&[(0, 0)]);
+    rig.ok("execute rotated 90 0 in rmc_test:cave positioned 8.5 64.5 8.5 run setblock ^ ^ ^2 stone");
+    rig.blocks_are(IVec3::new(6, 64, 8), AIR, STONE);
+    rig.ok("execute in rmc_test:cave run summon marker 8.5 64.5 8.5 {Rotation:[-90f,0f]}");
+    rig.ok("execute rotated 90 0 at @e[type=marker] run setblock ^ ^ ^2 stone");
+    rig.blocks_are(IVec3::new(10, 64, 8), AIR, STONE);
+}
+
+#[test]
+fn loot_delivers_the_remote_pigs_table_to_the_overworld_player() {
+    let packs = Datapacks::new("level-commands-pork");
+    let dir = packs.0.join("level_commands/data/minecraft/loot_table/entities");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("pig.json"), r#"{"pools":[{"rolls":1,"entries":[{"type":"minecraft:item","name":"minecraft:porkchop"}]}]}"#).unwrap();
+    let mut rig = Rig::with_columns(&[(0, 0)]);
+    rig.game.cmd.engine = Commands::new(Some(packs.0.clone()), &rig.game.lv.hooks);
+    rig.ok("execute in rmc_test:cave run summon pig 3 64 2");
+    assert_eq!(rig.ok("loot give @s kill @e[type=pig,limit=1]").results, [(true, 1)]);
+    assert_eq!(rig.ok("clear @s porkchop 0").results, [(true, 1)]);
+    assert_eq!(rig.ok("execute in rmc_test:cave run loot give @s kill @e[type=pig,limit=1]").results, [(true, 1)]);
+    assert_eq!(rig.ok("clear @s porkchop 0").results, [(true, 2)]);
+}
+
+#[test]
 fn loot_reads_the_remote_target_and_predicate_keeps_the_executor() {
     let mut rig = Rig::with_columns(&[(0, 0)]);
     rig.ok("execute in rmc_test:cave run summon pig 3 64 2");
