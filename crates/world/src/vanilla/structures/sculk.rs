@@ -3,7 +3,7 @@
 
 use super::super::decor::Patch;
 use super::{Built, Gen, Structures, Task, nine};
-use levelgen::feature::{FeatureChunk, Region, WorldGenLevel, WorldgenRandom};
+use levelgen::feature::{FeatureChunk, Region, WorldGenLevel, WorldgenRandom, place_treasure};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
 use structure::StructureStart;
@@ -122,6 +122,32 @@ impl Structures {
             };
             chunks.insert((a, b), terrain);
         }
+        // 在占缓存位置前还原城市这一步开始前的地形。没有城市任务的邻块也可能先放了宝箱。
+        for (&at, built) in &builds {
+            for earlier in built.jobs.iter().take_while(|j| (j.step, j.index) < job) {
+                for task in &earlier.tasks {
+                    match task {
+                        Task::Template(cells) => {
+                            let chunk = chunks.get_mut(&at).unwrap();
+                            for &(p, s) in cells {
+                                Arc::make_mut(chunk).set(&g.features, p.x, p.y, p.z, s);
+                            }
+                        }
+                        &Task::Treasure { x, z, .. } => {
+                            // 宝藏只改本区块的 (9,9) 及邻格，Region 缺的外圈补裸地形即可。
+                            let around = nine(at.0, at.1).map(|p| chunks.get(&p).cloned().unwrap_or_else(|| g.bare(p.0, p.1)));
+                            let biome = |x, y, z| g.noise.noise_biome(x, y, z);
+                            let mut level = Region::new(&g.features, around, g.seed as i64, g.sea_level, &biome);
+                            // 唯一的随机数是容器种子，不影响方块。实际种子和方块实体仍由正常装饰产生。
+                            place_treasure(&g.features, &mut level, &mut WorldgenRandom::new(0), x, z);
+                            let [_, _, _, _, center, ..] = level.into_chunks();
+                            chunks.insert(at, center);
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
         Some(self.sculk.get(kx, kz, || replay(g, job, area, &group, builds, chunks)))
     }
 }
@@ -135,17 +161,6 @@ fn replay(
     for at @ (cx, cz) in area {
         let Some(built) = builds.get(&at) else { continue };
         let Some(tasks) = built.jobs.iter().find(|j| (j.step, j.index) == job) else { continue };
-        // 同区块还有别的结构时，装饰从第一片延迟的模板之前开始。重放时也只看城市之前的模板。
-        for earlier in built.jobs.iter().take_while(|j| (j.step, j.index) < job) {
-            for task in &earlier.tasks {
-                if let Task::Template(cells) = task {
-                    let chunk = chunks.get_mut(&at).unwrap();
-                    for &(p, s) in cells {
-                        Arc::make_mut(chunk).set(&g.features, p.x, p.y, p.z, s);
-                    }
-                }
-            }
-        }
         // 没有斑块的区块也得等轮到它再放模板，盖住前面从邻居蔓延过来的幽匿。
         if !group.contains(&at) {
             let chunk = chunks.get_mut(&at).unwrap();

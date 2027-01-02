@@ -24,6 +24,8 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use structure::placement::{Rings, ring_cache};
 mod sculk;
+#[cfg(test)]
+mod scenario_sculk_order;
 use structure::{
     Beardifier, BlockPos, BlockTable, BoundingBox, ChunkGeneratorStructureState, ChunkPos, CodedPiece, Heightmap, Pack, PiecePart, ShipPiece, StructureData, StructurePlacement,
     StructureStart, Terrain, WorldView,
@@ -456,7 +458,14 @@ impl Structures {
         let plain = g.bare(cx, cz);
         let _ready = g.chunk_biomes_many(&nine(cx, cz));
         let ships: Vec<Option<Arc<Ship>>> = refs.iter().map(|s| self.ship(g, s)).collect();
-        Some(self.built.get(cx, cz, || self.build(g, cx, cz, &refs, &ships, &plain)))
+        // 城市可能只在相邻区块有引用，幽匿仍能蔓延到这里。不能把晚于城市的模板提前写死。
+        let mut city = None;
+        self.touching(g, [cx - 1, cz - 1], [cx + 1, cz + 1], |s| {
+            if sculk::near_patch(s, cx, cz) {
+                city = self.loaded.data.placement_index(&s.structure);
+            }
+        });
+        Some(self.built.get(cx, cz, || self.build(g, (cx, cz), &refs, &ships, &plain, city)))
     }
 
     /// 沉船的起点放好的船；别的结构给 `None`。
@@ -548,7 +557,7 @@ impl Structures {
 
     /// 有结构那一层的地形：改过的地形上写进结构的方块（26.3 `StructureStart.placeInChunk`）。
     /// `ships` 是 `refs` 里各个起点的沉船。
-    fn build(&self, g: &Gen, cx: i32, cz: i32, refs: &[Arc<StructureStart>], ships: &[Option<Arc<Ship>>], plain: &FeatureChunk) -> Built {
+    fn build(&self, g: &Gen, (cx, cz): (i32, i32), refs: &[Arc<StructureStart>], ships: &[Option<Arc<Ship>>], plain: &FeatureChunk, city: Option<(u8, u32)>) -> Built {
         profile::zone!("vanilla_structure_place");
         let starts: Vec<&StructureStart> = refs.iter().map(|s| &**s).collect();
         let beard = Beardifier::for_structures_in_chunk(&starts, ChunkPos::new(cx, cz));
@@ -562,10 +571,9 @@ impl Structures {
         let (mut mobs, mut entities, mut jobs) = (Vec::new(), Vec::new(), Vec::<Job>::new());
         let (mut featured, mut before) = (false, None);
         for (start, ship) in refs.iter().zip(ships) {
-            // 相邻区块的幽匿可能在这边放模板之前蔓延过来。保留模板写入前的地形和逐片写入次序。
-            featured |= sculk::near_patch(start, cx, cz);
             let reference = start.reference_pos();
             let (step, index) = self.loaded.data.placement_index(&start.structure).unwrap_or_default();
+            featured |= city.is_some_and(|job| job <= (step, index));
             // 同一个结构的几个起点接着用同一个随机数
             if jobs.last().is_none_or(|j| (j.step, j.index) != (step, index)) {
                 jobs.push(Job { step, index, tasks: Vec::new() });
