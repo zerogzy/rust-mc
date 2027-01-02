@@ -1,3 +1,5 @@
+//! 移植 Horizon 833aa39ae crates/horizon-client/src/item_render.rs 的 Glint::uv，
+//! 改为在预览图光栅化时从界面缓存取样，时钟和着色器共用。
 //! 很小的 CPU 光栅器：把贴了图的三角形画进一张 RGBA8 图（带深度、最近点采样；不透明的 alpha < 0.1 丢掉，半透明的按原版混合）。
 //! 界面里的方块图标（原版用 3D 正交投影画）和物品栏里的玩家预览都用它先画成图，再当图集里的一张图贴。
 //! 颜色在 sRGB 数值上乘（原版 GUI 也是）。
@@ -35,6 +37,11 @@ impl Canvas {
     }
 
     pub fn tri(&mut self, t: &Texture, a: V, b: V, c: V, blend: bool) {
+        self.tri_foil(t, a, b, c, blend, None);
+    }
+
+    pub fn tri_foil(&mut self, t: &Texture, a: V, b: V, c: V, blend: bool, foil: Option<(&[u8], bool)>) {
+        let ticks = gfx::gui::glint_ticks();
         let area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
         if area.abs() < 1e-9 {
             return;
@@ -70,9 +77,23 @@ impl Canvas {
                 let d = di * 4;
                 let sa = if blend { alpha as f32 / 255.0 } else { 1.0 };
                 let da = self.px[d + 3] as f32 / 255.0 * (1.0 - sa);
+                let shine = foil.map_or([0.0; 3], |(tex, armor)| {
+                    let (sin, cos) = (std::f32::consts::PI / 18.0).sin_cos();
+                    let (u, v) = if armor { (u * 0.16, v * 0.32) } else { (u * 0.5, v * 0.5) };
+                    let x = (u * cos - v * sin - ticks % 110_000.0 / 110_000.0) * 128.0 - 0.5;
+                    let y = (u * sin + v * cos + ticks % 30_000.0 / 30_000.0) * 128.0 - 0.5;
+                    let (i, j) = (x.floor() as i32, y.floor() as i32);
+                    let (dx, dy) = (x - x.floor(), y - y.floor());
+                    std::array::from_fn(|k| {
+                        let at = |x: i32, y: i32| tex[(((y & 127) * 128 + (x & 127)) * 4) as usize + k] as f32;
+                        let row = |y| at(i, y) * (1.0 - dx) + at(i + 1, y) * dx;
+                        let g = (row(j) * (1.0 - dy) + row(j + 1) * dy) * 0.75;
+                        g * g / 255.0
+                    })
+                });
                 for k in 0..3 {
                     let col = a.c[k] * w0 + b.c[k] * w1 + c.c[k] * w2;
-                    let v = (t.px[s + k] as f32 * col * sa + self.px[d + k] as f32 * da) / (sa + da);
+                    let v = ((t.px[s + k] as f32 * col + shine[k]) * sa + self.px[d + k] as f32 * da) / (sa + da);
                     self.px[d + k] = v.round().clamp(0.0, 255.0) as u8;
                 }
                 self.px[d + 3] = ((sa + da) * 255.0).round() as u8;

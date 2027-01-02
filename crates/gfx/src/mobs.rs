@@ -78,7 +78,7 @@ fn bytes<T: Copy>(v: &[T]) -> &[u8] {
 }
 
 impl MobRenderer {
-    pub fn new(gpu: &Gpu, m: &MobModels) -> Result<Self, vk::Result> {
+    pub fn new(gpu: &Gpu, m: &MobModels, gui: vk::ImageView) -> Result<Self, vk::Result> {
         use vk::BufferUsageFlags as U;
         use vk::DescriptorType as T;
         let dev = &gpu.device;
@@ -144,12 +144,12 @@ impl MobRenderer {
             let sampler = dev.create_sampler(&vk::SamplerCreateInfo::default().mag_filter(vk::Filter::NEAREST).min_filter(vk::Filter::NEAREST), None)?;
 
             let b = |binding: u32, ty: T| vk::DescriptorSetLayoutBinding::default().binding(binding).descriptor_type(ty).descriptor_count(1).stage_flags(vk::ShaderStageFlags::ALL);
-            let bindings = [b(0, T::STORAGE_BUFFER), b(1, T::STORAGE_BUFFER), b(2, T::SAMPLED_IMAGE), b(3, T::SAMPLER)];
+            let bindings = [b(0, T::STORAGE_BUFFER), b(1, T::STORAGE_BUFFER), b(2, T::SAMPLED_IMAGE), b(3, T::SAMPLER), b(4, T::SAMPLED_IMAGE)];
             let set_layout = dev.create_descriptor_set_layout(&vk::DescriptorSetLayoutCreateInfo::default().bindings(&bindings), None)?;
             let pool = dev.create_descriptor_pool(
                 &vk::DescriptorPoolCreateInfo::default().max_sets(2).pool_sizes(&[
                     vk::DescriptorPoolSize { ty: T::STORAGE_BUFFER, descriptor_count: 4 },
-                    vk::DescriptorPoolSize { ty: T::SAMPLED_IMAGE, descriptor_count: 2 },
+                    vk::DescriptorPoolSize { ty: T::SAMPLED_IMAGE, descriptor_count: 4 },
                     vk::DescriptorPoolSize { ty: T::SAMPLER, descriptor_count: 2 },
                 ]),
                 None,
@@ -160,10 +160,11 @@ impl MobRenderer {
                 let part = |b: &Buffer, size: usize| [vk::DescriptorBufferInfo { buffer: b.handle, offset: (i * size) as u64, range: size as u64 }];
                 let (mi, bi) = (part(&mobs, MAX_MOBS * std::mem::size_of::<MobInstance>()), part(&bones, MAX_BONES * 48));
                 let ii = [vk::DescriptorImageInfo { sampler: vk::Sampler::null(), image_view: view, image_layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL }];
+                let gi = [vk::DescriptorImageInfo { image_view: gui, ..ii[0] }];
                 let si = [vk::DescriptorImageInfo { sampler, image_view: vk::ImageView::null(), image_layout: vk::ImageLayout::UNDEFINED }];
                 let w = |binding: u32, ty: T| vk::WriteDescriptorSet::default().dst_set(set).dst_binding(binding).descriptor_type(ty);
                 dev.update_descriptor_sets(
-                    &[w(0, T::STORAGE_BUFFER).buffer_info(&mi), w(1, T::STORAGE_BUFFER).buffer_info(&bi), w(2, T::SAMPLED_IMAGE).image_info(&ii), w(3, T::SAMPLER).image_info(&si)],
+                    &[w(0, T::STORAGE_BUFFER).buffer_info(&mi), w(1, T::STORAGE_BUFFER).buffer_info(&bi), w(2, T::SAMPLED_IMAGE).image_info(&ii), w(3, T::SAMPLER).image_info(&si), w(4, T::SAMPLED_IMAGE).image_info(&gi)],
                     &[],
                 );
             }
@@ -202,6 +203,7 @@ impl MobRenderer {
         let mut push = [0f32; 20];
         push[..16].copy_from_slice(&mat.to_cols_array());
         push[16..18].copy_from_slice(&self.atlas);
+        push[18] = crate::gui::glint_ticks();
         unsafe {
             dev.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::GRAPHICS, if shadow { self.shadow } else { self.color });
             dev.cmd_bind_descriptor_sets(cmd, vk::PipelineBindPoint::GRAPHICS, self.layout, 0, &[self.sets[frame]], &[]);

@@ -272,7 +272,9 @@ impl ModMobs {
             }
             let first_bone = bones.len() as u32;
             bones.extend(mats.iter().map(rows));
-            let inst = MobInstance { root: whole, uv, light, tint: [color[0], color[1], color[2], red], info: [first_bone, glow as u32, 0, 0] };
+            // 盔甲层贴图宽 64，幼体高 64，成体高 32。
+            let effect = if model.armor_foil() { 2 + state.is_baby as u32 } else { glow as u32 };
+            let inst = MobInstance { root: whole, uv, light, tint: [color[0], color[1], color[2], red], info: [first_bone, effect, 0, 0] };
             let buckets = &mut layers[li].buckets;
             if buckets.len() <= count {
                 buckets.resize_with(count + 1, Default::default);

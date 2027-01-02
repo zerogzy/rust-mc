@@ -165,7 +165,7 @@ impl Icons {
     /// 把物品画进 s×s 的图。
     fn render(&self, id: BlockId, alt: u32, s: u32) -> Vec<u8> {
         let Some(look) = (if alt > 0 { visuals().alts.get(alt as usize - 1) } else { visuals().item(id) }) else { return Canvas::new(s, s).px };
-        self.render_look(&blockitem::Paint { look, colors: None, fluids: Vec::new(), shown: Vec::new(), spice: Vec::new(), own: Vec::new() }, s)
+        self.render_look(&blockitem::Paint { foil: false, look, colors: None, fluids: Vec::new(), shown: Vec::new(), spice: Vec::new(), own: Vec::new() }, s)
     }
 
     fn render_look(&self, p: &blockitem::Paint, s: u32) -> Vec<u8> {
@@ -239,7 +239,7 @@ mod tests {
         let icons = Icons { layers: Arc::new(vec![vec![255; 16 * 16 * 4]]), ..Icons::default() };
         let pixel = |tint: u32| {
             let look = Box::leak(Box::new(ItemLook { flat: vec![(0, tint)], ..ItemLook::default() }));
-            let p = blockitem::Paint { look, colors: Some([0x33_EBFF, 0xFF_FFFF]), fluids: Vec::new(), shown: Vec::new(), spice: vec![0xFF_FFFF, 0xFF_FFFF, 0x12_3456], own: Vec::new() };
+            let p = blockitem::Paint { foil: false, look, colors: Some([0x33_EBFF, 0xFF_FFFF]), fluids: Vec::new(), shown: Vec::new(), spice: vec![0xFF_FFFF, 0xFF_FFFF, 0x12_3456], own: Vec::new() };
             icons.render_look(&p, 16)[..4].to_vec()
         };
         assert_eq!(pixel(MAIN_MARK), [0x33, 0xEB, 0xFF, 255], "药水的颜色");

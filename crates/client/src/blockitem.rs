@@ -4,6 +4,53 @@ use gfx::EntityVertex;
 use glam::{EulerRot, Mat4, Quat, Vec3};
 use world::visual::{BIG, Display, ItemLook, Quad, qflag, visuals};
 
+#[test]
+fn glint_book_default_can_be_removed_and_compass_tracks_lodestone() {
+    use sim::{components, item::Stack};
+    crate::testkit::with_mods(concat!(module_path!(), "::glint_book_default_can_be_removed_and_compass_tracks_lodestone"), &[&vanilla_extra::MOD], || {
+        let mut book = Stack::named("enchanted_book", 1).unwrap();
+        assert!(book.has_foil());
+        book.comps = components::try_load(r#"{"minecraft:stored_enchantments":{"minecraft:sharpness":2}}"#, usize::MAX).unwrap();
+        components::apply(&mut book, &components::Patch::from([("minecraft:enchantment_glint_override".into(), None)]));
+        assert!(!book.has_foil());
+        let mut compass = Stack::named("compass", 1).unwrap();
+        assert!(!compass.has_foil());
+        compass.comps = components::try_load(r#"{"minecraft:lodestone_tracker":{}}"#, usize::MAX).unwrap();
+        assert!(compass.has_foil());
+    });
+}
+
+#[test]
+fn glint_follows_stack_in_hand_ground_and_gui() {
+    crate::testkit::in_child(concat!(module_path!(), "::glint_follows_stack_in_hand_ground_and_gui"), || {
+        crate::testkit::install_item_visuals();
+        let mut gui = crate::gui::Gui::new(None, None, "en_us");
+        for (patch, expected) in [
+            ("{}", false),
+            (r#"{"minecraft:enchantments":{"minecraft:sharpness":2}}"#, true),
+            (r#"{"minecraft:enchantments":{"minecraft:sharpness":2},"minecraft:enchantment_glint_override":false}"#, false),
+            (r#"{"minecraft:enchantment_glint_override":true}"#, true),
+        ] {
+            let mut s = sim::item::Stack::named("stone", 1).unwrap();
+            s.comps = sim::components::try_load(patch, usize::MAX).unwrap();
+            for (at, hand) in [(At::Hand, true), (At::Ground, false)] {
+                let paint = paint_stack(&s, false, at).unwrap();
+                let mut out = Verts::default();
+                emit_paint(&mut out, &paint, &Mat4::IDENTITY, &Mat4::IDENTITY, [1.0, 0.0], hand);
+                assert_eq!(out.solid.len(), 36);
+                assert!(out.solid.iter().all(|v| (v.info[2] & 256 != 0) == expected), "手持={hand}，补丁={patch}");
+            }
+            for pop in [0.0, 3.0] {
+                let mut cv = crate::gui::canvas::Canvas::new(1.0, gui.atlas.white);
+                gui.item(&mut cv, s.clone(), 0.0, 0.0, pop);
+                assert_eq!(cv.verts.len(), 6);
+                assert!(cv.verts.iter().all(|v| (v.layer == -2.0) == expected), "弹起={pop}，补丁={patch}");
+                assert_eq!(cv.layer, 0.0);
+            }
+        }
+    });
+}
+
 /// 一帧里要画的实体顶点：不透明的和半透明的分开。
 #[derive(Default)]
 pub struct Verts {
@@ -109,6 +156,7 @@ pub fn emit(out: &mut Verts, look: &ItemLook, m: &Mat4, normal_m: &Mat4, light: 
 
 /// 一件物品要画的样子：模组可以按内容换模型、换色（规格 mod-item-models），别的就是平常的。
 pub struct Paint {
+    pub foil: bool,
     pub look: &'static ItemLook,
     /// `tintindex` 0、1 的颜色。
     pub colors: Option<[u32; 2]>,
@@ -153,6 +201,7 @@ pub fn paint_at(id: world::BlockId, tag: u32, worn: bool, at: At) -> Option<Pain
 /// 同 paint_at，给的是整叠（模组按组件选样子的要用它）。
 pub fn paint_stack(s: &sim::item::Stack, worn: bool, at: At) -> Option<Paint> {
     let mut p = modded(s, worn).or_else(|| paint_base(s, at))?;
+    p.foil = s.has_foil();
     if let Some(m) = special_of(s) {
         p.own = special_quads(&m, |base| crate::modworld::layered(base, &m.layers));
     }
@@ -188,7 +237,7 @@ fn modded(s: &sim::item::Stack, worn: bool) -> Option<Paint> {
     // 前两种颜色在 colors 里，记号对不上 spice 的头两格
     let spice = if look.tints.is_empty() { Vec::new() } else { [0xFF_FFFF; 2].into_iter().chain(look.tints).collect() };
     let fluids = more.iter().filter_map(|p| Some((alt(p.model)?, p.fill, p.tints[0]))).collect();
-    Some(Paint { look: alt(first.model)?, colors: Some(first.tints), fluids, shown, spice, own: Vec::new() })
+    Some(Paint { foil: false, look: alt(first.model)?, colors: Some(first.tints), fluids, shown, spice, own: Vec::new() })
 }
 
 /// 模组给这一叠选的模型和颜色；没登记过是 None。
@@ -200,22 +249,22 @@ fn paint_base(s: &sim::item::Stack, at: At) -> Option<Paint> {
     let (id, v) = (s.id, visuals());
     let look = |id| if at == At::Gui { v.item(id) } else { v.item_at(id, at == At::Ground) };
     if let Some(a) = crate::gui::oily(s.clone()) {
-        return v.alts.get(a).map(|look| Paint { look, colors: None, fluids: Vec::new(), shown: Vec::new(), spice: Vec::new(), own: Vec::new() });
+        return v.alts.get(a).map(|look| Paint { foil: false, look, colors: None, fluids: Vec::new(), shown: Vec::new(), spice: Vec::new(), own: Vec::new() });
     }
     // ModelConveyor：按盖板拼传送带
     if sim::tech::conveyor::conv_named(sim::item::name(id)).is_some() {
-        return look(id).map(|look| Paint { look, colors: None, fluids: Vec::new(), shown: Vec::new(), spice: Vec::new(), own: crate::conveyor::item_quads(s) });
+        return look(id).map(|look| Paint { foil: false, look, colors: None, fluids: Vec::new(), shown: Vec::new(), spice: Vec::new(), own: crate::conveyor::item_quads(s) });
     }
     // ModelCoresample：按样本里的矿种拼柱子
     if sim::item::name(id) == "coresample" {
-        return look(id).map(|look| Paint { look, colors: None, fluids: Vec::new(), shown: Vec::new(), spice: Vec::new(), own: crate::coresample::quads(s) });
+        return look(id).map(|look| Paint { foil: false, look, colors: None, fluids: Vec::new(), shown: Vec::new(), spice: Vec::new(), own: crate::coresample::quads(s) });
     }
     // IEItemColorHandler：条帘 tintindex 1 = COLOR
     if sim::item::name(id) == "strip_curtain" {
         let c = sim::tech::curtain::colour_of(s);
-        return look(id).map(|look| Paint { look, colors: Some([c, c]), fluids: Vec::new(), shown: Vec::new(), spice: Vec::new(), own: Vec::new() });
+        return look(id).map(|look| Paint { foil: false, look, colors: Some([c, c]), fluids: Vec::new(), shown: Vec::new(), spice: Vec::new(), own: Vec::new() });
     }
-    look(id).map(|look| Paint { look, colors: None, fluids: Vec::new(), shown: Vec::new(), spice: Vec::new(), own: Vec::new() })
+    look(id).map(|look| Paint { foil: false, look, colors: None, fluids: Vec::new(), shown: Vec::new(), spice: Vec::new(), own: Vec::new() })
 }
 
 /// 把记号色换成给的颜色；没给颜色的层不染（-1 = 白）。
@@ -235,6 +284,7 @@ pub fn marked_tint(tint: u32, spice: &[u32]) -> u32 {
 
 /// 按 Paint 画：换色、加上储罐里的液体（按几成从上往下切掉）。
 pub fn emit_paint(out: &mut Verts, p: &Paint, m: &Mat4, normal_m: &Mat4, light: [f32; 2], hand: bool) {
+    let start = (out.solid.len(), out.glass.len());
     if !p.own.is_empty() {
         emit_quads(out, p.own.iter(), m, normal_m, light, hand, None);
     } else if !p.spice.is_empty() {
@@ -242,6 +292,11 @@ pub fn emit_paint(out: &mut Verts, p: &Paint, m: &Mat4, normal_m: &Mat4, light: 
         emit_quads(out, list.iter(), m, normal_m, light, hand, p.colors);
     } else {
         emit_quads(out, quads(p.look), m, normal_m, light, hand, p.colors);
+    }
+    if p.foil {
+        for v in out.solid[start.0..].iter_mut().chain(&mut out.glass[start.1..]) {
+            v.info[2] |= 256;
+        }
     }
     for &(f, ratio, tint) in &p.fluids {
         let cut: Vec<Quad> = quads(f).map(|q| fill(q, ratio, tint)).collect();

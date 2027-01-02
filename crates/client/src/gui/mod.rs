@@ -159,6 +159,8 @@ mod neoforge_words_tests {
 
 pub struct Gui {
     pub atlas: Atlas,
+    /// 物品和盔甲的光效图，物品栏里的人物预览也用同一份。
+    glint: [Vec<u8>; 2],
     pub font: font::Font,
     pub icons: icons::Icons,
     pub(crate) jar: Option<assets::Jar>,
@@ -275,6 +277,7 @@ impl Gui {
         };
         let mut g = Self {
             atlas,
+            glint: Default::default(),
             font,
             icons: icons::Icons::default(),
             jar,
@@ -326,6 +329,20 @@ impl Gui {
             locked_maps: Default::default(),
             previews: Default::default(),
         };
+        for (i, name) in ["misc/enchanted_glint_item", "misc/enchanted_glint_armor"].into_iter().enumerate() {
+            let mut pixels = vec![0; 128 * 128 * 4];
+            if let Some(t) = g.texture_pixels(name).filter(|t| t.width > 0 && t.height > 0) {
+                for (n, dst) in pixels.chunks_exact_mut(4).enumerate() {
+                    let x = n % 128 * t.width as usize / 128;
+                    let y = n / 128 * t.height as usize / 128;
+                    let p = (y * t.width as usize + x) * 4;
+                    dst.copy_from_slice(&t.pixels[p..p + 4]);
+                }
+            }
+            let r = g.atlas.add_raw(128, 128, pixels.clone());
+            debug_assert_eq!((r.x, r.y), (2 + 129 * i as u32, 0));
+            g.glint[i] = pixels;
+        }
         g.load_lang(lang);
         g
     }
@@ -629,6 +646,7 @@ impl Gui {
         } else {
             self.icons.item(s.id, self.scale, &mut self.atlas)
         });
+        let first = cv.verts.len();
         if pop > 0.0 {
             // 以 (x+8, y+12) 为中心缩放：sx = 1/(1+pop/5)，sy = ((1+pop/5)+1)/2
             let k = 1.0 + pop / 5.0;
@@ -639,6 +657,14 @@ impl Gui {
             cv.blit(r, x0, y0, x1 - x0, y1 - y0);
         } else {
             cv.blit(r, x, y, 16.0, 16.0);
+        }
+        // 裁剪以后再算局部坐标，只标记图标，不动装饰、耐久条和数量。
+        if r.w > 0 && r.h > 0 && s.has_foil() {
+            for v in &mut cv.verts[first..] {
+                v.layer = -2.0;
+                v.color[0] = (v.uv[0] - r.x as f32) / r.w as f32;
+                v.color[1] = (v.uv[1] - r.y as f32) / r.h as f32;
+            }
         }
         let hooks = self.mod_hooks.clone().unwrap_or_else(crate::hooks::shared);
         for f in modapi::client::item_decoration::ItemDecorations::of(&hooks, s.id) {

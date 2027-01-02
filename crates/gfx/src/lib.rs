@@ -241,7 +241,7 @@ impl Renderer {
                 skins.into_iter().for_each(|s| e.put_skin(s));
                 Some(e)
             };
-            let mobs = mobs::MobRenderer::new(&gpu, mobs)?;
+            let mobs = mobs::MobRenderer::new(&gpu, mobs, gui.atlas_view())?;
             let models = models::ModelRenderer::new(&gpu)?;
             let buffers = terrain.shadow_buffers();
             let shadow = shadow::ShadowMap::new(&gpu, buffers, terrain.cutout_sources())?;
@@ -408,7 +408,7 @@ impl Renderer {
     pub fn set_mobs(&mut self, m: &MobModels) -> Result<(), vk::Result> {
         debug_assert!(self.pack.is_none(), "换动物贴图前先关光影包");
         unsafe { self.gpu.device.device_wait_idle()? };
-        let new = mobs::MobRenderer::new(&self.gpu, m)?;
+        let new = mobs::MobRenderer::new(&self.gpu, m, self.gui.atlas_view())?;
         std::mem::replace(&mut self.mobs, new).destroy(&self.gpu);
         Ok(())
     }

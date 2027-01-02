@@ -91,15 +91,20 @@ impl Preview {
                     V { x: q.x, y: q.y, z: q.z, u: e.uv[0], v: e.uv[1], c: [bri * e.color[0], bri * e.color[1], bri * e.color[2]] }
                 })
                 .collect();
+            let foil = match tri[0].info[2] >> 8 {
+                1 => Some((gui.glint[0].as_slice(), false)),
+                2 => Some((gui.glint[1].as_slice(), true)),
+                _ => None,
+            };
             if tri[0].info[0] == 0 {
-                r.tri(&skin_t, vs[0], vs[1], vs[2], false);
+                r.tri_foil(&skin_t, vs[0], vs[1], vs[2], false, foil);
             } else if tri[0].info[0] == 3 {
                 // 头上戴的旗帜：图案合在图集的格子里
                 let Some((px, uv)) = crate::cloth::locate([0, 1, 2].map(|i| [vs[i].u, vs[i].v])) else { continue };
                 let v = |i: usize| V { u: uv[i][0], v: uv[i][1], ..vs[i] };
                 r.tri(&Texture { w: 64, h: 64, px: &px }, v(0), v(1), v(2), false);
             } else if let Some(t) = gui.icons.texture(tri[0].info[1] | if tri[0].info[0] == 2 { world::visual::BIG } else { 0 }) {
-                r.tri(&t, vs[0], vs[1], vs[2], k * 3 >= solid);
+                r.tri_foil(&t, vs[0], vs[1], vs[2], k * 3 >= solid, foil);
             }
         }
         // 身上的 GeckoLib 模型：每根骨头的四边形按骨头矩阵摆好，贴自己的图

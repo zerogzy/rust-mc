@@ -135,13 +135,14 @@ pub fn create_baby_zombie_layer() -> LayerDefinition {
 }
 
 pub struct HumanoidModel {
+    pub(super) foil: bool,
     root: ModelPart,
     style: Style,
 }
 
 impl HumanoidModel {
     pub fn new(root: ModelPart, style: Style) -> Self {
-        Self { root, style }
+        Self { root, style, foil: false }
     }
 }
 
@@ -152,6 +153,9 @@ fn bob(p: &mut ModelPart, age: f32, scale: f32) {
 }
 
 impl EntityModel for HumanoidModel {
+    fn armor_foil(&self) -> bool {
+        self.foil
+    }
     fn root(&self) -> &ModelPart {
         &self.root
     }

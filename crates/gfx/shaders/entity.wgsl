@@ -8,6 +8,7 @@ struct EntityFrame {
     hand_proj: mat4x4<f32>,
     light0: vec4<f32>, // w = 这一帧抖动的 x（裁剪空间）
     light1: vec4<f32>, // w = 抖动的 y
+    ticks: f32, // //!glint
 }
 
 @group(0) @binding(0) var<uniform> frame: EntityFrame;
@@ -29,6 +30,7 @@ struct VOut {
     @location(2) color: vec4<f32>,
     @location(3) light: vec2<f32>,
     @location(4) @interpolate(flat) info: vec4<u32>,
+    @location(5) @interpolate(flat) foil: u32,
 }
 
 struct GOut {
@@ -67,6 +69,8 @@ fn vs_main(
     o.color = color;
     o.light = light;
     o.info = info;
+    o.foil = info.z >> 8u;
+    o.info.z = info.z & 255u;
     return o;
 }
 
@@ -134,6 +138,14 @@ fn shade(v: VOut) -> GOut {
     return o;
 }
 
+fn painted(v: VOut, rgb: vec3<f32>) -> vec3<f32> {
+    if v.foil == 0u { return rgb; }
+    // 物品用单张模型的坐标，成人盔甲贴在 64×64 层的上半张。
+    let armor = v.foil == 2u;
+    let scale = select(vec2(0.5), vec2(0.16, 0.32), armor);
+    return rgb + glint_rgb(gui_atlas, glint_uv(v.uv * scale, frame.ticks), armor);
+}
+
 @fragment
 fn fs_main(v: VOut) -> GOut {
     let c = texel(v);
@@ -141,7 +153,7 @@ fn fs_main(v: VOut) -> GOut {
         discard;
     }
     var o = shade(v);
-    o.albedo = vec4(to_linear(to_srgb(c.rgb) * v.color.rgb), 1.0);
+    o.albedo = vec4(to_linear(painted(v, to_srgb(c.rgb) * v.color.rgb)), 1.0);
     return o;
 }
 
@@ -155,7 +167,7 @@ fn fs_glass(v: VOut) -> GOut {
         discard;
     }
     var o = shade(v);
-    var rgb = to_srgb(c.rgb) * v.color.rgb;
+    var rgb = painted(v, to_srgb(c.rgb) * v.color.rgb);
     if v.info.w >= 2u {
         // 满亮（LightTexture.FULL_BRIGHT）
         o.light = vec4(1.0, 1.0, 1.0, o.light.w);

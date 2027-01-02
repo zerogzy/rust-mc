@@ -39,7 +39,8 @@ pub fn image(g: &mut Gui, id: &str, s: &Stack, side: f32, size: f32, rot: [f32; 
         }
         let layer = tri[0].info[1] | if tri[0].info[0] == 2 { world::visual::BIG } else { 0 };
         if let Some(tex) = g.icons.texture(layer) {
-            r.tri(&tex, vs[0], vs[1], vs[2], k * 3 >= solid);
+            let foil = (tri[0].info[2] & 256 != 0).then_some((g.glint[0].as_slice(), false));
+            r.tri_foil(&tex, vs[0], vs[1], vs[2], k * 3 >= solid, foil);
         }
     }
     if let Some(&(w, rect)) = g.previews.get(id)
