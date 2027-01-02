@@ -10,3 +10,6 @@
 - world/timeline/Timeline.java:112 和 server/commands/TimeCommand.java，周期重复次数先窄化到有符号 int 再计算命令结果；当前直接用 i64 取余。
 
 - 2027-01-02 规划裁定 A：另开任务统一同一世界内无空间限制的 @e 顺序。现有 entity::all 按种类拼接，跨种类的 arbitrary limit 或等距时可能选错。26.3 net/minecraft/world/level/entity/EntityLookup.java 用 Int2ObjectLinkedOpenHashMap 的 byId.values() 按加入顺序遍历。需在实体加入、离开、重载时维护每个世界的顺序，覆盖不同种类交替加入的场景。本次只处理跨世界路由。
+
+- 统一审查 1：沿用原有 clone move 高度行为。26.3 CloneCommands.java 检查起点和加载范围，目标末端超高时放置失败可能损失源格；现有实现也如此，跨世界时两边高度可不同。若要另加整段高度保护，须先定与原版的差异。
+- 统一审查 1：旧有损坏存档的标记 ID 达 u32::MAX 后继续召唤可使计数溢出。另查 commands/mod.rs 读档和 entities.rs 分配编号的上限。
