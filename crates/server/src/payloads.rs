@@ -13,9 +13,10 @@ use protocol::{
 };
 use serde::{Deserialize, Serialize};
 use sim::hooks::{Hooks, PayloadFlow, PayloadValue};
-use sim::level::Level;
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
+
+pub(crate) mod split;
 
 /// 界面的动作最多多少字节（openspec 变更 net-screens D2）。
 const MAX_UI: usize = 32 << 10;
@@ -92,6 +93,9 @@ pub fn client_registry(hooks: &Arc<Hooks>, down: impl Fn(Down, &mut PayloadConte
         |e| register(e, hooks),
         |e| {
             let (hidden, extra) = (down.clone(), down.clone());
+            if hooks.payload_types().iter().any(|t| t.split) {
+                split::receive(e, hooks.clone());
+            }
             e.register(move |p: &OutPayload, ctx| down(Down::Out(p.0.clone()), ctx));
             e.register(move |p: &HiddenPayload, ctx| hidden(Down::Hidden(p.0.clone()), ctx));
             e.register(move |p: &MenuExtraPayload, ctx| extra(Down::MenuExtra(p.0, p.1.clone()), ctx));
@@ -105,6 +109,9 @@ pub fn client_registry(hooks: &Arc<Hooks>, down: impl Fn(Down, &mut PayloadConte
 }
 
 fn register(e: &mut RegisterPayloadHandlersEvent, hooks: &Hooks) {
+    if hooks.payload_types().iter().any(|t| t.split) {
+        split::register(e);
+    }
     e.registrar("rmc", "1")
         .optional()
         .play_to_server(of(write_ui, read_ui), |p: &UiPayload, ctx| put(ctx, Got::Ui(p.0.clone())))
@@ -168,21 +175,20 @@ pub fn send(connection: &ConnectionHandle, hooks: &Hooks, kind: usize, value: Pa
     }
 }
 
-/// 客户端：把界面的动作报给服务器。物品里面装的东西不带。
+/// 客户端：把界面的动作报给服务器。
 pub fn send_ui(connection: &ConnectionHandle, act: UiAct) {
     let _ = match act {
-        UiAct::CreativeCarried(s) => connection.send_payloads_filtered(CarriedPayload(s.map_or(ItemStack::EMPTY, |s| stack::plain(&s)))),
+        UiAct::CreativeCarried(s) => {
+            let mut msg = AnyPayload::new(CarriedPayload(s.as_ref().map_or(ItemStack::EMPTY, stack::write)));
+            if connection.encode_payload(&mut msg).is_err() {
+                return;
+            }
+            connection.send_payloads_filtered(vec![msg])
+        }
         act => connection.send_payloads_filtered(UiPayload(act)),
     };
 }
 
-/// 同 [`send_ui`]，鼠标上的东西连里面装的一起带。
-pub fn send_ui_from(connection: &ConnectionHandle, act: UiAct, lv: &Level) {
-    match act {
-        UiAct::CreativeCarried(Some(s)) => _ = connection.send_payloads_filtered(CarriedPayload(stack::write(&s, lv))),
-        act => send_ui(connection, act),
-    }
-}
 
 pub(crate) fn send_out(connection: &ConnectionHandle, out: Vec<UiOut>) {
     let _ = connection.send_payloads_filtered(OutPayload(out));

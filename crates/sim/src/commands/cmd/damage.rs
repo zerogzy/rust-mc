@@ -74,6 +74,11 @@ fn hurt(c: &mut Ctx, target: EntityId, from: &From, amount: f32) -> bool {
             // 没说从哪来的往随便一个方向退（`LivingEntity.knockback`）
             let side = f64::from(c.host.level_mut().int(3600)) / 1800.0 * std::f64::consts::PI;
             let mut hit = false;
+            let by = match from.by {
+                Some(EntityId::Player(n) | EntityId::Mob(n)) => n,
+                _ => 0,
+            };
+            c.host.prepare_damage(by);
             c.host.with_mobs(&mut |mobs, v| {
                 let Some(i) = mobs.find(n) else { return };
                 let m = &mut mobs.list[i];
@@ -89,10 +94,6 @@ fn hurt(c: &mut Ctx, target: EntityId, from: &From, amount: f32) -> bool {
                 }
                 let at = from.at.unwrap_or(m.pos + DVec3::new(side.cos(), 0.0, side.sin()));
                 let own = m.kind.struck().is_some();
-                let by = match from.by {
-                    Some(EntityId::Player(n) | EntityId::Mob(n)) => n,
-                    _ => 0,
-                };
                 // 自己管挨打的（模组的稻草人）算打中了
                 hit = mobs.hurt_from(v, i, amount, from.cause, by, push.then_some(at), 0.4) || own;
             });

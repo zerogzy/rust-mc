@@ -15,6 +15,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.*;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
+import net.minecraft.world.level.chunk.status.ChunkPyramid;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.structure.templatesystem.*;
 import net.minecraft.world.level.lighting.LevelLightEngine;
@@ -81,18 +82,28 @@ public class Region extends WorldGenRegion {
 
     private Region() { super(null, null, null, null); }
 
+    private void number(String field, int value) throws ReflectiveOperationException {
+        UNSAFE.putInt(this, UNSAFE.objectFieldOffset(WorldGenRegion.class.getDeclaredField(field)), value);
+    }
+
     static Region of(Map<Long, ProtoChunk> chunks, ChunkPos center, long seed, RandomSource random, BiomeManager biomes) {
         try {
             Region r = (Region) UNSAFE.allocateInstance(Region.class);
             r.chunks = chunks;
             r.center = center;
+            // 幽匿斑块用 findBlocksIn 数附近的感测体和尖啸体，原版会先检查读取范围。
+            var step = ChunkPyramid.GENERATION_PYRAMID.getStepTo(ChunkStatus.FEATURES);
+            set(WorldGenRegion.class, r, "generatingStep", step);
+            r.number("centerChunkX", center.x());
+            r.number("centerChunkZ", center.z());
+            r.number("writeRadius", step.blockStateWriteRadius());
             r.seed = seed;
             r.random = random;
             r.biomes = biomes;
             r.height = chunks.values().iterator().next();
             r.before = new LinkedHashMap<>();
             return r;
-        } catch (InstantiationException e) {
+        } catch (ReflectiveOperationException e) {
             throw new RuntimeException(e);
         }
     }

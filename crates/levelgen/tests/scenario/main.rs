@@ -4,6 +4,7 @@
 #[path = "../../../../tools/ci/test_layout.rs"]
 mod test_layout;
 
+mod buried_treasure;
 mod gen_determinism;
 mod levelgen_biomes;
 mod levelgen_features;

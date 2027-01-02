@@ -55,7 +55,7 @@ pub fn selectable(inputs: &[Slot]) -> &'static [&'static str] {
 
 /// 旗上的图案满了。
 pub fn is_full(banner: &Slot) -> bool {
-    banner.is_some_and(|b| layers(&b).len() >= MAX_PATTERNS)
+    banner.as_ref().is_some_and(|b| layers(b).len() >= MAX_PATTERNS)
 }
 
 #[derive(Default)]
@@ -88,10 +88,10 @@ impl Loom {
 
 /// `setupResultSlot`
 fn output(inputs: &[Slot], pattern: Option<&&'static str>) -> Slot {
-    let (banner, dye) = (inputs[0]?, inputs[1]?);
-    let layer = Layer::new(pattern?, COLORS[dye_color(&dye)? as usize])?;
-    let mut out = Stack { count: 1, ..banner };
-    let mut all = layers(&banner);
+    let (banner, dye) = (inputs[0].as_ref()?, inputs[1].as_ref()?);
+    let layer = Layer::new(pattern?, COLORS[dye_color(dye)? as usize])?;
+    let mut out = Stack { count: 1, ..banner.clone() };
+    let mut all = layers(banner);
     all.push(layer);
     set_layers(&mut out, &all);
     Some(out)
@@ -111,13 +111,13 @@ impl BlockMenu for Loom {
             self.changed(inputs);
         }
         let pattern = self.selected.and_then(|i| self.list.get(i));
-        *self.out.get_or_insert_with(|| output(inputs, pattern))
+        self.out.get_or_insert_with(|| output(inputs, pattern)).clone()
     }
 
     /// 旗帜图案不用掉。
     fn take(&mut self, inputs: &mut [Slot]) {
         for s in &mut inputs[..2] {
-            *s = s.and_then(|s| s.with(s.count - 1));
+            *s = s.as_ref().and_then(|s| s.with(s.count - 1));
         }
         self.taken = true;
     }

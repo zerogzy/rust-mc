@@ -274,12 +274,12 @@ fn 工具箱() {
     joined(concat!(module_path!(), "::工具箱"), &[&modlist::old::IMMERSIVEENGINEERING], |r, server, feet| {
         let sky = feet.as_dvec3() + DVec3::Y * 50.0;
         let inside = Stack::named("diamond", 5).unwrap();
-        let full = |g: &mut ::game::Game, s: Stack| {
+        let full = |s: Stack| {
             let mut items = vec![None; sim::tech::toolbox::SLOTS];
             items[16] = Some(s);
-            Stack { tag: g.lv.pack(items), ..Stack::named("toolbox", 1).expect("有工具箱") }
+            Stack::named("toolbox", 1).expect("有工具箱").with_contents(items)
         };
-        let mine = person(server, |g| full(g, inside.clone())).unwrap();
+        let mine = person(server, |_| full(inside.clone())).unwrap();
         give(r, server, mine);
         click(r, sky);
         r.wait(server, "打开工具箱", |_, r| r.c.replica.inventory.menu.id != 0 && r.c.replica.inventory.menu.bag.get(16) == Some(&Some(inside.clone())));
@@ -291,21 +291,21 @@ fn 工具箱() {
         g.as_player(yi, |g| {
             // 站到一边：默认落下来的地方可能正好在 Alice 的准星前面，下面那一下右键就点到乙身上
             g.place(feet.as_dvec3() - DVec3::X * 12.0, 0.0, 0.0);
-            g.inv.items[0] = Some(full(g, other.clone()));
+            g.inv.items[0] = Some(full(other.clone()));
             assert!(g.open_toolbox(Some(0), &mut crate::testkit::Flat::default()));
         });
         let id = r.c.replica.inventory.menu.id;
         r.act(Action::ContainerClick { container_id: id, slot_num: 16, button_num: 0, input: QuickMove });
         r.wait(server, "钻石挪到物品栏", |_, r| r.c.game.inv.items.iter().flatten().any(|s| s.id == inside.id && s.count == 5));
-        let left = person(server, |g| sim::tech::toolbox::contents(&g.lv.packs, &g.inv.items[0].clone().unwrap())).unwrap();
+        let left = person(server, |g| g.inv.items[0].as_ref().unwrap().contents_sized(sim::tech::toolbox::SLOTS)).unwrap();
         assert!(left.iter().all(|s| s.is_none()), "写回了物品：{left:?}");
-        let his = server.game_mut().as_player(yi, |g| sim::tech::toolbox::contents(&g.lv.packs, &g.inv.items[0].clone().unwrap())).unwrap();
+        let his = server.game_mut().as_player(yi, |g| g.inv.items[0].as_ref().unwrap().contents_sized(sim::tech::toolbox::SLOTS)).unwrap();
         assert_eq!(his[16], Some(other), "乙的没动");
 
         // 重新装一箱，开着的时候丢掉，同一刻里再拿
         r.act(Action::ContainerClose { container_id: id });
         r.wait(server, "关上", |s, r| r.c.replica.inventory.menu.id == 0 && person(s, |g| g.menu.menu.is_none()).unwrap());
-        let again = person(server, |g| full(g, inside.clone())).unwrap();
+        let again = person(server, |_| full(inside.clone())).unwrap();
         give(r, server, again);
         click(r, sky);
         r.wait(server, "又打开", |_, r| r.c.replica.inventory.menu.bag.get(16) == Some(&Some(inside.clone())));

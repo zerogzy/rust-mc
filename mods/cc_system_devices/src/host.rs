@@ -36,14 +36,14 @@ pub fn is_pocket(s: &Stack) -> bool {
 
 /// 物品带的编号、开着没有（`computercraft:computer_id`、`computercraft:on`）。
 pub fn item_state(s: &Stack) -> (Option<u32>, bool) {
-    let p = patch(&s.comps);
+    let p = patch(s.comps());
     let Some(c) = p.get(DATA).and_then(|t| t.as_ref()?.as_compound()) else { return (None, false) };
     let id = if let Some(Nbt::Int(i)) = c.get(ID) { Some(*i as u32) } else { None };
     (id, matches!(c.get(ON), Some(Nbt::Byte(1))))
 }
 
 pub fn set_item_state(s: &mut Stack, id: u32, on: bool) {
-    let mut c = patch(&s.comps).get(DATA).and_then(|t| t.as_ref()?.as_compound()).cloned().unwrap_or_default();
+    let mut c = patch(s.comps()).get(DATA).and_then(|t| t.as_ref()?.as_compound()).cloned().unwrap_or_default();
     c.insert(ID.into(), Nbt::Int(id as i32));
     if on {
         c.insert(ON.into(), Nbt::Byte(1));
@@ -189,7 +189,23 @@ impl Machines {
         a
     }
 
-    /// 拿走 `dimension` 里的电脑要的事、要放的声音，别的世界的留着。已经卸载了的电脑的，哪个世界先走就给哪个。
+    /// 关掉这个世界里符合条件的电脑，同时丢掉它们还在排队的任务和声音。
+    pub(crate) fn close_where(&mut self, dimension: Identifier, close: impl Fn(u32, &Alive) -> bool) {
+        let gone: std::collections::HashSet<_> = self.alive.iter()
+            .filter(|(id, a)| a.dimension == dimension && close(**id, a))
+            .map(|(id, _)| *id).collect();
+        if gone.is_empty() {
+            return;
+        }
+        self.waiting.0.retain(|t| !gone.contains(&t.computer));
+        self.waiting.1.retain(|s| !gone.contains(&s.computer));
+        for id in gone {
+            self.alive.remove(&id);
+            self.host.remove(id);
+        }
+    }
+
+    /// 拿走 `dimension` 里的电脑要的事、要放的声音，别的世界的留着。找不到电脑的交给先走的世界报错。
     fn take(&mut self, dimension: Identifier) -> (Vec<Task>, Vec<Sound>) {
         let (tasks, sounds) = self.host.take();
         self.waiting.0.extend(tasks);
@@ -236,7 +252,7 @@ impl Machines {
         let first = !std::mem::replace(&mut a.started, true);
         let moved = a.sent_pos != Some(block);
         a.sent_pos = Some(block);
-        let label = label_of(&s.title);
+        let label = label_of(s.title());
         if first && on {
             self.turn_on(id, Kind::Pocket, label.clone(), time);
         }
@@ -246,7 +262,7 @@ impl Machines {
         // updateItem：标签、开没开跟着电脑
         let now = self.look(id, time, &label);
         if now.label != label {
-            s.title = now.label.as_deref().map_or_else(Name::default, Name::new);
+            s.set_title(now.label.as_deref().map_or_else(Name::default, Name::new));
         }
         if new || now.on != on {
             set_item_state(s, id, now.on);
@@ -257,7 +273,7 @@ impl Machines {
     /// 右键口袋电脑（`PocketComputerItem.use`）：开机。返回编号。
     pub fn pocket_use(&mut self, s: &mut Stack, who: &modapi::player::Player, dimension: Identifier, time: u64) -> u32 {
         let id = self.pocket_tick(s, who, dimension, time);
-        self.turn_on(id, Kind::Pocket, label_of(&s.title), time);
+        self.turn_on(id, Kind::Pocket, label_of(s.title()), time);
         id
     }
 
@@ -405,11 +421,7 @@ pub fn level_tick(t: &mut LevelTick) {
         // 拆了的、换成别的的马上关（setRemoved）；没加载的等过时
         time.saturating_sub(a.last) > TIMEOUT || a.block.is_some_and(|p| e.loaded_at(p) && !(is_computer(e.get(p)) && unit(e, p).is_some_and(|u| u.id == Some(id))))
     };
-    let gone: Vec<u32> = m.alive.iter().filter(|(id, a)| a.dimension == dimension && stale(**id, a)).map(|(id, _)| *id).collect();
-    for id in gone {
-        m.alive.remove(&id);
-        m.host.remove(id);
-    }
+    m.close_where(dimension, stale);
     if dimension == overworld() {
         m.host.tick(e.lv.clock, time as i64);
     }
@@ -432,7 +444,7 @@ pub fn level_tick(t: &mut LevelTick) {
 pub fn stack_of(entity: Option<&modapi::BlockEntity>) -> Option<Stack> {
     let mut s = Stack::named(COMPUTER, 1)?;
     let b = entity?;
-    s.title = b.title.clone();
+    s.set_title(b.title.clone());
     if let Some(id) = b.extra.get::<Unit>().and_then(|u| u.id) {
         set_item_state(&mut s, id, false);
     }
@@ -444,7 +456,7 @@ pub fn placed(e: &mut Edits, p: IVec3, s: &Stack) {
     let id = item_state(s).0;
     if let Some(u) = unit_mut(e, p) {
         u.id = id;
-        e.entity(p).title = s.title.clone();
+        e.entity(p).title = s.title().clone();
     }
 }
 
@@ -463,6 +475,25 @@ pub fn opens(user: &User) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn closing_discards_waiting_work_in_just_one_level() {
+        let [a, b] = ["rmc_test:a", "rmc_test:b"].map(|n| Identifier::try_parse(n).unwrap());
+        let mut m = Machines::new(None);
+        for (computer, dimension) in [(1, a), (2, b), (3, a)] {
+            m.ping(computer, Kind::Computer, dimension, 0, DVec3::ZERO);
+            m.waiting.0.push(Task { computer, id: 1, what: "radar.position", args: Vec::new() });
+            m.waiting.1.push(Sound { computer, name: "x".into(), volume: 1.0, pitch: 1.0 });
+        }
+        m.close_where(a, |id, _| id == 1);
+        assert!(!m.alive.contains_key(&1) && m.alive.contains_key(&3));
+        assert_eq!(m.waiting.0.iter().map(|t| t.computer).collect::<Vec<_>>(), [2, 3]);
+        assert_eq!(m.waiting.1.iter().map(|s| s.computer).collect::<Vec<_>>(), [2, 3]);
+        m.close_where(a, |_, _| true);
+        assert_eq!(m.alive.keys().copied().collect::<Vec<_>>(), [2]);
+        assert_eq!(m.waiting.0.iter().map(|t| t.computer).collect::<Vec<_>>(), [2]);
+        assert_eq!(m.waiting.1.iter().map(|s| s.computer).collect::<Vec<_>>(), [2]);
+    }
 
     /// 事和声音等电脑所在的世界；带着换了世界的跟着走，卸载了的不留。
     #[test]

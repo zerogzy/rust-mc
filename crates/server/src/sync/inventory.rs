@@ -13,7 +13,6 @@ use protocol::game::inventory::*;
 use protocol::game::player::ClientboundSetHeldSlot;
 use protocol::game::types::ItemStack;
 use protocol::{ByteReader, CodecError, Component, ConnectionHandle, FriendlyByteBuf};
-use sim::level::Level;
 use sim::menu::MenuKey;
 use sim::uses::Menu;
 use world::BlockId;
@@ -59,8 +58,8 @@ pub fn own_slot(inv: &mut Inventory, slot: i32) -> Option<&mut Slot> {
     }
 }
 
-fn wire(s: Slot, lv: &Level) -> ItemStack {
-    s.map_or(ItemStack::EMPTY, |s| stack::write(&s, lv))
+fn wire(s: &Slot) -> ItemStack {
+    s.as_ref().map_or(ItemStack::EMPTY, stack::write)
 }
 
 // ---------------------------------------------------------------- 打开时带的数据
@@ -181,10 +180,12 @@ pub struct Seen {
     /// 容器有哪些格子。
     layout: Vec<SlotRef>,
     /// 和 `layout` 一一对应；属于背包的不看这里，看 `own`。
-    slots: Vec<ItemStack>,
-    carried: ItemStack,
+    slots: Vec<Slot>,
+    carried: Slot,
     data: [u16; 4],
-    own: Vec<ItemStack>,
+    own: Vec<Slot>,
+    /// 整包也会写客户端饰品格，独立的背包更新送到后才能取消补发。
+    pending_extra: u64,
     selected: usize,
     /// 模组加的格子藏不藏起来，最多 [`MAX_EXTRA`] 个。
     hidden: Vec<bool>,
@@ -203,9 +204,10 @@ impl Default for Seen {
             state_id: 0,
             layout: Vec::new(),
             slots: Vec::new(),
-            carried: ItemStack::EMPTY,
+            carried: None,
             data: [0; 4],
-            own: vec![ItemStack::EMPTY; OWN],
+            own: vec![None; OWN],
+            pending_extra: 0,
             selected: 0,
             hidden: Vec::new(),
             payload: None,
@@ -214,6 +216,9 @@ impl Default for Seen {
         }
     }
 }
+
+// 一次整包和补发的一格各不超过 8 MiB。队列积压时先不展开新的物品，下一刻从差异继续。
+pub(super) const BUSY: usize = 16 << 20;
 
 impl Seen {
     pub fn state_id(&self) -> i32 {
@@ -251,7 +256,10 @@ impl Seen {
         if !std::mem::take(&mut self.touched) && !ticked {
             return;
         }
-        let (c, inv, lv) = (&game.menu, &game.inv, &game.lv);
+        let (c, inv) = (&game.menu, &game.inv);
+        if to.queued_bytes() >= BUSY {
+            return;
+        }
         // 发不出去的已经断了，下一刻会收到他离开的事件；下同
         if self.id != c.id && c.id == 0 {
             let _ = to.send(ClientboundContainerClose { container_id: self.id });
@@ -265,17 +273,22 @@ impl Seen {
             self.layout.clone_from(&c.slots);
         }
         if self.full {
-            self.whole(c, inv, lv, to);
+            self.whole(c, inv, to);
         } else {
-            self.changes(c, inv, lv, to);
+            self.changes(c, inv, to);
         }
         let own_count = OWN + inv.extra.slots.len().min(MAX_EXTRA);
-        self.own.resize(own_count, ItemStack::EMPTY);
+        self.own.resize(own_count, None);
         for k in 0..own_count {
-            let now = wire(own(inv, k), lv);
-            if self.own[k] != now {
-                let _ = to.send(ClientboundSetPlayerInventory { slot: to_wire(k), contents: now.clone() });
+            let now = own(inv, k);
+            let bit = if k >= OWN { 1u64 << (k - OWN) } else { 0 };
+            if self.own[k] != now || self.pending_extra & bit != 0 {
+                if to.queued_bytes() >= BUSY {
+                    break;
+                }
+                let _ = to.send(ClientboundSetPlayerInventory { slot: to_wire(k), contents: wire(&now) });
                 self.own[k] = now;
+                self.pending_extra &= !bit;
             }
         }
         for (k, value) in c.data.into_iter().enumerate().filter(|_| c.id != 0) {
@@ -302,36 +315,62 @@ impl Seen {
         self.full = false;
     }
 
-    fn whole(&mut self, c: &Container, inv: &Inventory, lv: &Level, to: &ConnectionHandle) {
-        let items: Vec<_> = c.slots.iter().map(|&r| wire(c.get(inv, r), lv)).collect();
-        for (&r, now) in c.slots.iter().zip(&items) {
-            if let Some(k) = own_of(r) {
-                self.own[k] = now.clone();
+    fn whole(&mut self, c: &Container, inv: &Inventory, to: &ConnectionHandle) {
+        self.slots.clear();
+        self.carried = inv.carried.clone();
+        let carried_item = wire(&self.carried);
+        // 先给包头和每格的空物品各留够地方。装不下的格子随后单独发。
+        let mut left = ((8usize << 20) - 32 - c.slots.len()).saturating_sub(stack::bound(&carried_item));
+        let mut items = Vec::with_capacity(c.slots.len());
+        let mut later = None;
+        for (i, &r) in c.slots.iter().enumerate() {
+            // 第一格放不下的随整包补发。后面先留空，不展开，下一刻按实际内容补。
+            let deferred = later.is_some();
+            let mut now = if deferred { None } else { c.get(inv, r) };
+            let item = wire(&now);
+            let extra = stack::bound(&item) - 1;
+            if extra <= left {
+                left -= extra;
+                items.push(item);
+            } else {
+                items.push(ItemStack::EMPTY);
+                later = Some((i, item));
             }
+            if let Some(k) = own_of(r) {
+                self.own[k] = now.take();
+            } else if let SlotRef::Extra(k) = r && k < MAX_EXTRA && self.own.get(OWN + k) != Some(&now) {
+                self.pending_extra |= 1u64 << k;
+            }
+            self.slots.push(if matches!(r, SlotRef::Extra(_)) { None } else { now });
         }
-        self.slots.clone_from(&items);
-        self.carried = wire(inv.carried.clone(), lv);
         let state_id = self.next();
-        let _ = to.send(ClientboundContainerSetContent { container_id: c.id, state_id, items, carried_item: self.carried.clone() });
+        let _ = to.send(ClientboundContainerSetContent { container_id: c.id, state_id, items, carried_item });
+        if let Some((i, item_stack)) = later {
+            let state_id = self.next();
+            let _ = to.send(ClientboundContainerSetSlot { container_id: c.id, state_id, slot: i as i16, item_stack });
+        }
     }
 
-    fn changes(&mut self, c: &Container, inv: &Inventory, lv: &Level, to: &ConnectionHandle) {
+    fn changes(&mut self, c: &Container, inv: &Inventory, to: &ConnectionHandle) {
         for (i, &r) in c.slots.iter().enumerate().filter(|(_, r)| !matches!(r, SlotRef::Extra(_))) {
-            let now = wire(c.get(inv, r), lv);
+            let now = c.get(inv, r);
             let was = match own_of(r) {
                 Some(k) => &mut self.own[k],
                 None => &mut self.slots[i],
             };
             if *was != now {
-                *was = now.clone();
+                if to.queued_bytes() >= BUSY {
+                    return;
+                }
+                let item_stack = wire(&now);
+                *was = now;
                 let state_id = self.next();
-                let _ = to.send(ClientboundContainerSetSlot { container_id: c.id, state_id, slot: i as i16, item_stack: now });
+                let _ = to.send(ClientboundContainerSetSlot { container_id: c.id, state_id, slot: i as i16, item_stack });
             }
         }
-        let carried = wire(inv.carried.clone(), lv);
-        if self.carried != carried {
-            self.carried = carried.clone();
-            let _ = to.send(ClientboundSetCursorItem { contents: carried });
+        if self.carried != inv.carried {
+            self.carried = inv.carried.clone();
+            let _ = to.send(ClientboundSetCursorItem { contents: wire(&self.carried) });
         }
     }
 }

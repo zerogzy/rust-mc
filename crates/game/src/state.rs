@@ -42,6 +42,10 @@ pub struct Game {
     pub mobs: sim::mob::Mobs,
     /// 掉落物。
     pub drops: Drops,
+    /// 没轮到的世界，见 [`crate::levels`]。加每个世界一份的字段时 [`crate::levels::Parked`] 里也要加。
+    pub(crate) elsewhere: Vec<crate::levels::Parked>,
+    /// 这个世界连续几刻没有玩家、也没有强制加载的区块（`ServerLevel.emptyTime`）。
+    pub(crate) empty: u32,
     pub time: Time,
     /// 一共跑了多少物理 tick（测试用）。
     pub ticks: u64,
@@ -133,6 +137,8 @@ impl Game {
             lv: sim::level::Level::new(1),
             mobs: sim::mob::Mobs::new(1),
             drops: Drops::new(),
+            elsewhere: Vec::new(),
+            empty: 0,
             time: Time::new(0.0),
             ticks: 0,
             sim_radius: 8,

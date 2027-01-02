@@ -9,8 +9,11 @@ use glam::{DVec3, IVec3};
 use net::{ClientConfig, Listener, ServerConfig};
 use protocol::game::inventory::*;
 use protocol::game::player::{ClientboundSetHeldSlot, ServerboundPickItemFromBlock};
-use protocol::game::types::ItemStack;
-use protocol::{ClientConnection, ClientEvent, ClientOptions, Component, GameProfile, HANDSHAKE_VERSION, Protocols, Received, ServerOptions};
+use protocol::game::types::{ITEM_STACK, ItemStack};
+use protocol::{
+    ClientConnection, ClientEvent, ClientOptions, Component, ConnectionProtocol, FriendlyByteBuf, GameProfile, HANDSHAKE_VERSION, PacketFlow, Protocols, Received,
+    ServerOptions, StreamCodec,
+};
 use server::sync::inventory::{MAX_EXTRA, read_menu, write_menu};
 use server::{EmbeddedHooks, Server, stack};
 use sim::Blocks;
@@ -188,7 +191,7 @@ impl View {
 
     /// 和轮到的这个人逐格相同。
     fn check(&self, g: &Game) {
-        let wire = |s: Slot| s.map_or(ItemStack::EMPTY, |s| stack::write(&s, &g.lv));
+        let wire = |s: Slot| s.map_or(ItemStack::EMPTY, |s| stack::write(&s));
         assert_eq!(self.id, g.menu.id, "容器编号");
         assert_eq!(self.layout, g.menu.slots, "容器有哪些格子");
         for (i, &r) in self.layout.iter().enumerate() {
@@ -290,13 +293,17 @@ impl Room {
 
     /// 走一刻，照专用服务器的次序：收、办、走、打开右键点的容器、发。
     fn tick(&mut self) {
+        self.tick_observing(|_| {});
+    }
+
+    fn tick_observing(&mut self, observe: impl FnMut(&Received)) {
         self.s.receive(&mut self.g, &mut EmbeddedHooks);
         self.s.requests(&mut self.g, &mut self.w);
         let round = self.g.tick_all(&mut self.w, &mut [] as &mut [(u32, NoHost)]);
         server::action::opened(&mut self.g, &mut self.w, &round);
         self.s.chat(&mut self.g);
         self.s.send(&mut self.g);
-        self.collect();
+        self.collect(observe);
     }
 
     /// 两刻之间收发一次，不走刻。
@@ -306,11 +313,11 @@ impl Room {
         self.s.requests(&mut self.g, &mut self.w);
         self.s.chat(&mut self.g);
         self.s.send_changes(&mut self.g);
-        self.collect();
+        self.collect(|_| {});
         assert_eq!(self.g.ticks, ticks, "没有走刻");
     }
 
-    fn collect(&mut self) {
+    fn collect(&mut self, mut observe: impl FnMut(&Received)) {
         for p in &mut self.people {
             p.c.tick(&mut ());
             let mut list = Vec::new();
@@ -320,7 +327,7 @@ impl Room {
                 ClientEvent::Disconnected { reason, .. } => panic!("断开了：{reason}"),
                 _ => {}
             });
-            p.got = list.iter().filter_map(|r| p.view.take(r)).collect();
+            p.got = list.iter().inspect(|r| observe(r)).filter_map(|r| p.view.take(r)).collect();
         }
     }
 
@@ -480,6 +487,349 @@ fn 死亡和重生() {
 }
 
 // ---------------- 开着的容器经包同步 ----------------
+
+// net-inventory / 开着的容器经包同步 / 打开箱子（两件大容器随全量同步送到）
+#[test]
+fn 全量同步送到两个大容器和鼠标上的物品() {
+    const MIB: usize = 1 << 20;
+    let mut r = Room::new(GameMode::Survival);
+    let boxes = ["rmc-review1-full-left-", "rmc-review1-full-right-"].map(|prefix| {
+        let title = format!("{prefix}{}", "名".repeat(8 << 10));
+        let inside = st("stick", 1).unwrap().with_title(Name::new(&title));
+        let boxed = st("shulker_box", 1).unwrap().with_contents(vec![Some(inside); 192]);
+        let mut out = FriendlyByteBuf::new();
+        ITEM_STACK.encode(&mut out, &stack::write(&boxed)).expect("单件容器应当能编码");
+        let len = out.into_vec().len();
+        assert!(10 * len > 42 * MIB && len < 8 * MIB, "前提：单件大于 4.2 MiB 且放得进一条消息，实际 {len} 字节");
+        boxed
+    });
+    let carried = st("torch", 3);
+    r.g.inv.items[9] = Some(boxes[0].clone());
+    r.g.inv.items[10] = Some(boxes[1].clone());
+    r.g.inv.carried = carried.clone();
+    r.put(AT, "chest", &[]);
+    r.on(A, |g, w| g.open_menu(chest(AT), w.block(AT.x, AT.y, AT.z), w));
+
+    let protocols = Protocols::game(Arc::default()).expect("包表建得起来");
+    let play = protocols.get(ConnectionProtocol::Play, PacketFlow::Clientbound).bind(None);
+    let mut view = View::new();
+    let mut opened_chest = false;
+    let mut full = false;
+    let mut observe = |p: &Received| {
+        if p.is::<ClientboundAdvancedOpenScreen>()
+            || p.is::<ClientboundContainerSetContent>()
+            || p.is::<ClientboundContainerSetSlot>()
+            || p.is::<ClientboundSetPlayerInventory>()
+            || p.is::<ClientboundSetCursorItem>()
+        {
+            let bytes = play.encode(&*p.packet).expect("收到的物品栏包应当能编码");
+            assert!(bytes.len() <= 8 * MIB, "物品栏包有 {} 字节，超过 8 MiB", bytes.len());
+            let packet = play.decode(&bytes).expect("物品栏包应当能解码");
+            match view.take(&packet) {
+                Some(Got::Open { menu, .. }) => opened_chest = menu == chest(AT),
+                Some(Got::Content { .. }) => full |= opened_chest,
+                _ => {}
+            }
+        }
+    };
+
+    let to = r.s.players[A].connection.clone();
+    assert_eq!(to.queued_bytes(), 0, "前提：打开箱子前发送队列为空");
+    let ticks = r.g.ticks;
+    // 只走一刻来生成这批包。打开包先占住接收队列，两条大包各要等队列空了才能进入。
+    r.tick_observing(&mut observe);
+    assert!(matches!(r.people[A].got.as_slice(), [Got::Open { menu, .. }] if *menu == chest(AT)), "第一次只收到打开箱子的包");
+    assert_eq!(to.transport().stats().queued_bytes, 0, "打开包读完后接收队列为空");
+    assert!(to.queued_bytes() > 8 * MIB, "两条大包都应已在发送队列里");
+
+    // 只推进连接，把已排队的包交给内存传输层。
+    r.s.listener_mut().tick(&mut EmbeddedHooks);
+    assert!(to.transport().stats().queued_bytes > 4 * MIB, "全量包应独占接收队列");
+    r.collect(&mut observe);
+    assert!(matches!(r.people[A].got.as_slice(), [Got::Content { .. }]), "第一次冲刷只送到全量包");
+    let snapshot = &r.people[A].view;
+    assert!(!snapshot.own[9].is_empty() && snapshot.own[10].is_empty(), "全量包只带第一件大容器");
+    assert_eq!(snapshot.carried, item("torch", 3), "全量包已经带上鼠标物品");
+    assert_eq!(to.transport().stats().queued_bytes, 0, "全量包读完后接收队列为空");
+    assert!(to.queued_bytes() > 4 * MIB, "第二件大容器仍在发送队列里");
+
+    r.s.listener_mut().tick(&mut EmbeddedHooks);
+    assert!(to.transport().stats().queued_bytes > 4 * MIB, "单格补发包应独占接收队列");
+    r.collect(&mut observe);
+    let person = &r.people[A];
+    assert!(matches!(person.got.as_slice(), [Got::Slot(i, _)] if person.view.layout[*i as usize] == SlotRef::Inv(10)), "第二次冲刷只补发背包第 10 格");
+    let queued = to.queued_bytes();
+    assert!(queued > 0 && queued <= 4 * MIB, "单格补发后只剩小包排队，实际 {queued} 字节");
+
+    r.s.listener_mut().tick(&mut EmbeddedHooks);
+    r.collect(&mut observe);
+    assert!(matches!(r.people[A].got.as_slice(), [Got::Data(0, _), Got::Data(1, _), Got::Data(2, _), Got::Data(3, _)]), "第三次冲刷按序送到四个容器数值");
+    assert_eq!(to.queued_bytes(), 0, "这批包已全部送到，队列为空");
+    assert_eq!(r.g.ticks, ticks + 1, "整批同步只走了一刻");
+    assert!(full && view.id != 0, "打开箱子时应收到全量物品栏同步");
+    for (slot, want) in [9, 10].into_iter().zip(boxes) {
+        assert_eq!(stack::read(&view.own[slot]).expect("背包里的容器应当能还原"), Some(want), "背包第 {slot} 格");
+    }
+    assert_eq!(stack::read(&view.carried).expect("鼠标上的物品应当能还原"), carried);
+    r.stays();
+}
+
+/// 用同一份名字造出需要在线上展开的容器。
+fn box_with_titles(slots: usize, title_chars: usize) -> Stack {
+    let title = "名".repeat(title_chars);
+    let inside = st("stick", 1).expect("应有木棍").with_title(Name::new(&title));
+    st("shulker_box", 1).expect("应有潜影盒").with_contents(vec![Some(inside); slots])
+}
+
+// net-inventory / 背包经包同步 / 饰品页的全量包放不下时补回已同步的饰品
+#[test]
+fn 全量包放不下时补回已同步的饰品() {
+    use sim::hooks::{Env, ModDef, SlotTable, SlotType, build};
+
+    const EXTRA_SLOT: i32 = 64;
+    const MIB: usize = 1 << 20;
+    let mut r = Room::new(GameMode::Survival);
+    let rings = ModDef { id: "rmc_test_overflow_rings", deps: &[], init: |r| r.player_slots(SlotType::new("ring").fits(|id| id == STONE)) };
+    r.g.lv.set_hooks(Arc::new(build(&[&rings], &Env::default()).expect("应当能登记饰品格")));
+    r.g.inv.extra.install(&SlotTable::of(&r.g.lv.hooks));
+    r.g.open_own();
+    r.g.inv.extra.slots[0] = st("stone", 1);
+    let accessory = item("stone", 1);
+    r.tick();
+    assert!(r.people[A].got.iter().any(|p| matches!(p, Got::Own(EXTRA_SLOT, s) if *s == accessory)), "前提：翻页前已同步饰品");
+
+    let boxed = box_with_titles(192, 8 << 10);
+    let size = stack::encode(&stack::write(&boxed)).len();
+    assert!((4 * MIB..5 * MIB).contains(&size), "前提：全量包只能放下一件大容器，单件有 {size} 字节");
+    r.g.inv.items[9] = Some(boxed.clone());
+    r.g.inv.items[10] = Some(boxed);
+    r.on(A, |g, w| {
+        g.act(Action::Ui(UiAct::View { creative: false, worn: true }), w);
+    });
+    let index = |slot| r.g.menu.slots.iter().position(|&s| s == slot).expect("饰品页应有这一格");
+    let (first, second, extra) = (index(SlotRef::Inv(9)), index(SlotRef::Inv(10)), index(SlotRef::Extra(0)));
+    assert!(first < second && second < extra, "前提：饰品格排在第二件大容器之后");
+    r.people[A].view.switch(0, r.g.menu.slots.clone());
+
+    let mut received = accessory.clone();
+    let mut saw_full = false;
+    for _ in 0..8 {
+        r.tick();
+        for p in &r.people[A].got {
+            match p {
+                Got::Content { id: 0, items, .. } => {
+                    assert!(!items[first].is_empty() && items[second].is_empty(), "前提：全量包在第二件大容器处截断");
+                    received = items[extra].clone();
+                    saw_full = true;
+                }
+                Got::Slot(i, s) if *i as usize == extra => received = s.clone(),
+                Got::Own(EXTRA_SLOT, s) => received = s.clone(),
+                _ => {}
+            }
+        }
+        if saw_full && received == accessory {
+            break;
+        }
+    }
+    assert!(saw_full, "翻到饰品页应收到全量包");
+    assert_eq!(received, accessory, "截断后的饰品格应恢复到已同步的内容");
+}
+
+// net-inventory / 背包经包同步 / 全量包越过积压线后饰品改回原值
+#[test]
+fn 全量包越过积压线后饰品改回原值() {
+    use sim::hooks::{Env, ModDef, SlotTable, SlotType, build};
+
+    const EXTRA_SLOT: i32 = 64;
+    const BUSY: usize = 16 << 20;
+    let mut r = Room::new(GameMode::Survival);
+    let rings = ModDef { id: "rmc_test_busy_rings", deps: &[], init: |r| r.player_slots(SlotType::new("ring").fits(|id| id == STONE)) };
+    r.g.lv.set_hooks(Arc::new(build(&[&rings], &Env::default()).expect("应当能登记饰品格")));
+    r.g.inv.extra.install(&SlotTable::of(&r.g.lv.hooks));
+    r.g.open_own();
+    let original = st("stone", 1);
+    let changed = st("stone", 2);
+    r.g.inv.extra.slots[0] = original.clone();
+    r.tick();
+    let original_wire = item("stone", 1);
+    let changed_wire = item("stone", 2);
+    assert!(r.people[A].got.iter().any(|p| matches!(p, Got::Own(EXTRA_SLOT, s) if *s == original_wire)), "前提：客户端已经收到原饰品");
+
+    let to = r.s.players[A].connection.clone();
+    let boxed = box_with_titles(192, 8 << 10);
+    let filler = stack::write(&boxed);
+    let size = stack::encode(&filler).len();
+    for _ in 0..3 {
+        to.send(ClientboundSetCursorItem { contents: filler.clone() }).expect("应当能预填发送队列");
+    }
+    let preload = to.queued_bytes();
+    assert!((BUSY.saturating_sub(size)..BUSY).contains(&preload), "前提：只差一件大物品就到积压线，已排 {preload} 字节");
+
+    r.g.inv.extra.slots[0] = changed;
+    r.g.inv.items[9] = Some(boxed);
+    r.on(A, |g, w| {
+        g.act(Action::Ui(UiAct::View { creative: false, worn: true }), w);
+    });
+    let layout = r.g.menu.slots.clone();
+    let extra = layout.iter().position(|&s| s == SlotRef::Extra(0)).expect("饰品页应有这一格");
+    r.people[A].view.switch(0, layout);
+    r.s.send(&mut r.g);
+    let queued = to.queued_bytes();
+    assert!((BUSY..=BUSY + size + (64 << 10)).contains(&queued), "前提：全量包越过积压线，实际排队 {queued} 字节");
+    r.g.inv.extra.slots[0] = original;
+
+    let observe = |got: &[Got], received: &mut ItemStack| {
+        let mut full = false;
+        for p in got {
+            match p {
+                Got::Content { items, .. } => {
+                    *received = items[extra].clone();
+                    full |= *received == changed_wire;
+                }
+                Got::Slot(i, s) if *i as usize == extra => *received = s.clone(),
+                Got::Own(EXTRA_SLOT, s) => *received = s.clone(),
+                _ => {}
+            }
+        }
+        full
+    };
+    let mut received = original_wire.clone();
+    let mut saw_full = false;
+    // 只冲刷已排队的包，确认全量包确实把客户端改成了第二个值。
+    for _ in 0..8 {
+        r.s.listener_mut().tick(&mut EmbeddedHooks);
+        r.collect(|_| {});
+        saw_full |= observe(&r.people[A].got, &mut received);
+        if to.queued_bytes() == 0 {
+            break;
+        }
+    }
+    assert_eq!(to.queued_bytes(), 0, "应当排空这批包");
+    assert!(saw_full && received == changed_wire, "前提：全量包已经把客户端改成第二个饰品");
+    for _ in 0..4 {
+        r.s.receive(&mut r.g, &mut EmbeddedHooks);
+        r.s.send(&mut r.g);
+        r.collect(|_| {});
+        observe(&r.people[A].got, &mut received);
+        if received == original_wire {
+            break;
+        }
+    }
+    assert_eq!(received, original_wire, "排空后应当把客户端的饰品改回原值");
+}
+
+// net-inventory / 背包经包同步 / 接收停住时全量和增量包都按物品字节计账
+#[test]
+fn 接收停住时物品组件计入排队字节() {
+    let mut r = Room::new(GameMode::Survival);
+    let boxed = box_with_titles(8, 4 << 10);
+    let payload: usize = stack::write(&boxed).components.iter().map(|(_, bytes)| bytes.len()).sum();
+    assert!(payload > 64 << 10, "前提：组件远大于包头和格子号");
+    r.put(AT, "chest", &[(0, Some(boxed.clone()))]);
+    r.g.inv.carried = Some(boxed.clone());
+    r.on(A, |g, w| g.open_menu(chest(AT), w.block(AT.x, AT.y, AT.z), w));
+    let to = r.s.players[A].connection.clone();
+
+    // 先只推进发送方，计量之后再让对端读取。
+    let check = |r: &mut Room, what: &str, copies: usize| {
+        let before = to.queued_bytes();
+        r.s.send(&mut r.g);
+        let added = to.queued_bytes().saturating_sub(before);
+        assert!(added >= copies * payload, "{what}排队只记了 {added} 字节，应至少计入 {} 字节组件", copies * payload);
+        r.collect(|_| {});
+        r.same();
+    };
+    check(&mut r, "全量的格子和鼠标", 2);
+    r.g.inv.items[9] = Some(boxed.clone());
+    check(&mut r, "单格增量", 1);
+    r.g.inv.offhand = Some(boxed.clone());
+    check(&mut r, "界面外的背包格增量", 1);
+    r.g.inv.carried = Some(boxed.with_title(Name::new("换名后")));
+    check(&mut r, "鼠标增量", 1);
+}
+
+// net-inventory / 开着的容器经包同步 / 接收停住时分批补发全量包放不下的物品
+#[test]
+fn 接收停住时大容器按队列余量补发() {
+    const MIB: usize = 1 << 20;
+    const BOXES: usize = 5;
+    let mut r = Room::new(GameMode::Survival);
+    let boxed = box_with_titles(192, 8 << 10);
+    let mut out = FriendlyByteBuf::new();
+    ITEM_STACK.encode(&mut out, &stack::write(&boxed)).expect("前提：单件大容器能编码");
+    let size = out.len();
+    drop(out);
+    assert!((4 * MIB + 1..5 * MIB).contains(&size), "前提：一条消息只装得下一件，4 MiB 接收队列也只能单独收一件，实际 {size} 字节");
+    let slots: Vec<_> = (0..BOXES).map(|i| (i, Some(boxed.clone()))).collect();
+    r.put(AT, "chest", &slots);
+    r.on(A, |g, w| g.open_menu(chest(AT), w.block(AT.x, AT.y, AT.z), w));
+    let to = r.s.players[A].connection.clone();
+
+    // 两层队列合计达到 16 MiB 时应暂停补发。给越线的一件及包头留出余量。
+    let bound = 16 * MIB + size + (64 << 10);
+    assert!(BOXES * size > bound, "前提：一次展开所有格子会超过排队上界");
+    for _ in 0..BOXES {
+        r.s.receive(&mut r.g, &mut EmbeddedHooks);
+        r.s.send(&mut r.g);
+        let queued = to.queued_bytes();
+        assert!(queued <= bound, "接收方停住时排了 {queued} 字节，上界是 {bound} 字节");
+    }
+    r.collect(|_| {});
+    let received = |r: &Room| (0..BOXES).filter(|&i| !r.people[A].view.slot(i).is_empty()).count();
+    assert!(received(&r) <= 1, "发送端未再推进就读到了多件大容器，接收队列容量被绕过");
+    for _ in 0..=2 * BOXES {
+        if received(&r) == BOXES {
+            break;
+        }
+        r.tick();
+    }
+    assert_eq!(received(&r), BOXES, "恢复接收后，所有延期的格子都应到齐");
+    r.same();
+    r.stays();
+}
+
+// item-data / 没有物品拿着就释放 / 客户端看过又没了（全量同步后增量清空）
+#[test]
+fn 全量同步后增量清空释放名字() {
+    let chest_title = "rmc-review1-full-then-clear-chest";
+    let player_title = "rmc-review1-full-then-clear-player";
+    for title in [chest_title, player_title] {
+        assert!(!sim::item::is_title_registered(title), "前提：名字 {title} 还没用过");
+    }
+    let mut r = Room::new(GameMode::Survival);
+    let named_stick = |title| Some(st("stick", 1).unwrap().with_title(Name::new(title)));
+    r.put(AT, "chest", &[(0, named_stick(chest_title))]);
+    r.g.inv.items[9] = named_stick(player_title);
+    r.open(A, chest(AT));
+
+    let person = &r.people[A];
+    assert_whole(&person.got[1..]);
+    let Got::Content { items, .. } = &person.got[1] else { unreachable!("上面查过全量内容") };
+    let player_menu_slot = person.view.layout.iter().position(|slot| *slot == SlotRef::Inv(9)).expect("箱子界面应包含背包第 9 格");
+    let open_id = person.view.id;
+    for (slot, title) in [(0, chest_title), (player_menu_slot, player_title)] {
+        assert_eq!(person.view.slot(slot), &items[slot], "全量内容应写入客户端第 {slot} 格");
+        let shown = stack::read(&items[slot]).expect("应当能还原全量同步里的物品").expect("全量同步的格子里应有物品");
+        assert_eq!(shown.title().as_str(), title, "全量同步的第 {slot} 格");
+        assert!(sim::item::is_title_registered(title), "物品还活着时应查得到名字 {title}");
+    }
+
+    r.g.lv.entities.get_mut(&AT).expect("箱子还在").items[0] = None;
+    r.g.inv.items[9] = None;
+    r.tick();
+
+    let person = &r.people[A];
+    assert_eq!(person.view.id, open_id, "增量更新后箱子还开着");
+    assert_eq!(
+        person.got,
+        [Got::Slot(0, ItemStack::EMPTY), Got::Slot(player_menu_slot as i16, ItemStack::EMPTY)],
+        "只增量清掉箱子第 0 格和背包第 9 格"
+    );
+    for (slot, title) in [(&person.view.slots[0], chest_title), (&person.view.own[9], player_title)] {
+        assert!(stack::read(slot).expect("应当能读到清空后的格子").is_none(), "客户端原来放着 {title} 的格子已空");
+        assert!(!sim::item::is_title_registered(title), "箱子还开着时，清空的物品名 {title} 应当释放");
+    }
+}
 
 // net-inventory / 开着的容器经包同步 / 打开箱子（没起名的标题是空的，客户端照方块的名字写）
 #[test]
@@ -666,6 +1016,45 @@ fn 当场看得到() {
     assert_eq!(r.people[A].got, [], "没有再点就不再发");
 }
 
+// net-inventory / 点击由服务端结算 / 拒绝写坏的预测物品
+#[test]
+fn 写坏的预测物品不触发点击() {
+    let mut r = stone_chest();
+    let mut malformed = item("shulker_box", 1);
+    let inside = world::Identifier::of("rust_mc", "inside").expect("组件名合法");
+    // 写了有一格，但没有写这一格的物品。
+    malformed.components.push((inside, net::Bytes::from_static(&[1])));
+    assert!(stack::check(&malformed).is_err(), "前提：预测中的容器内容截断了");
+
+    let v = &r.people[A].view;
+    let click = ServerboundContainerClick {
+        container_id: v.id,
+        state_id: v.state_id,
+        slot_num: 0,
+        button_num: 0,
+        container_input: ContainerInput::Pickup,
+        changed_slots: vec![(0, ItemStack::EMPTY)],
+        carried_item: item("stone", 64),
+    };
+    for carried in [false, true] {
+        let mut bad = click.clone();
+        if carried {
+            bad.carried_item = malformed.clone();
+        } else {
+            bad.changed_slots[0].1 = malformed.clone();
+        }
+        r.send(A, bad);
+        r.pump();
+        assert!(r.people[A].got.is_empty(), "坏预测不应触发物品同步，坏的是鼠标上的物品：{carried}");
+        assert_eq!((r.boxed(AT)[0].clone(), r.g.inv.carried.clone()), (st("stone", 64), None), "坏预测不应移动石头");
+    }
+    r.send(A, click);
+    r.pump();
+    assert_eq!((r.boxed(AT)[0].clone(), r.g.inv.carried.clone()), (None, st("stone", 64)), "同一个点击带合法预测时应当拿起石头");
+    r.same();
+    r.stays();
+}
+
 // net-inventory / 点击由服务端结算 / 编号对不上
 #[test]
 fn 编号对不上() {
@@ -822,6 +1211,20 @@ fn 不是创造模式时不登记组件() {
     }
 }
 
+// net-id-tables / 装着东西的物品把里面的写在自己身上 / 创造模式放进来的
+#[test]
+fn 创造模式放进来的潜影盒() {
+    let mut r = Room::new(GameMode::Creative);
+    let mut slots = vec![None; 27];
+    (slots[0], slots[13], slots[26]) = (st("stone", 64), st("diamond", 3), st("egg", 16));
+    let packet = stack::write(&st("shulker_box", 1).unwrap().with_contents(slots.clone()));
+    r.send(A, ServerboundSetCreativeModeSlot { slot_num: 36, item_stack: packet });
+    r.pump();
+    let got = r.g.inv.items[0].as_ref().expect("放进来了");
+    assert_eq!((got.name(), got.contents()), ("shulker_box", &slots[..]));
+    r.stays();
+}
+
 /// 写坏的物品：每一种内容、什么模式都断开（原版在解包时断开，不看模式），同一批里后面的不办；没写坏的不断开。
 #[test]
 fn 创造模式放写坏的物品() {
@@ -904,7 +1307,7 @@ fn 铁砧里换了东西名字还在() {
     r.pump();
     assert_eq!(r.g.inv.craft[0], st("iron_pickaxe", 1), "前提：又放回去了");
     assert_eq!(r.g.menu.name, "老伙计");
-    assert_eq!(r.g.menu.result.as_ref().map(|s| s.title.as_str()), Some("老伙计"));
+    assert_eq!(r.g.menu.result.as_ref().map(|s| s.title().as_str()), Some("老伙计"));
     r.stays();
 }
 

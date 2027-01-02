@@ -56,6 +56,15 @@ impl Weather {
     pub fn soak(&mut self) {
         self.wet = (self.wet + if self.is_raining() { 0.01 * self.rain } else { -0.002 }).clamp(0.0, 1.0);
     }
+    /// 换几个世界共用的那几个：在不在下、还剩多久（`WeatherData`）。强弱、闪电、地面湿度每个世界自己的。
+    pub(crate) fn pass_shared(&mut self, to: &mut Weather) {
+        use std::mem::swap;
+        swap(&mut self.raining, &mut to.raining);
+        swap(&mut self.thundering, &mut to.thundering);
+        swap(&mut self.rain_time, &mut to.rain_time);
+        swap(&mut self.thunder_time, &mut to.thunder_time);
+    }
+
     /// 睡着时天气也跟着快进（WeatherSleepEffect）。
     pub fn pass(&mut self, ticks: i32) {
         for t in [&mut self.rain_time, &mut self.thunder_time] {
@@ -93,8 +102,26 @@ impl Level {
         lo + self.int(hi - lo + 1)
     }
 
-    /// ServerLevel.advanceWeatherCycle。
+    /// 这个世界有没有天气（`Level.canHaveWeather`）：有天空、没有顶盖、不是末地。
+    pub fn can_have_weather(&self) -> bool {
+        self.kind.has_skylight && !self.kind.has_ceiling && self.dimension.as_str() != "minecraft:the_end"
+    }
+
+    /// 开世界时按共用的天气设本地强度（`ServerLevel.prepareWeather`）。
+    pub fn prepare_weather(&mut self, raining: bool, thundering: bool) {
+        let rain = self.can_have_weather() && raining;
+        let w = &mut self.weather;
+        w.rain = rain as u8 as f32;
+        w.thunder = (rain && thundering) as u8 as f32;
+        w.wet = w.rain;
+        w.old = [w.rain, w.thunder];
+    }
+
+    /// ServerLevel.advanceWeatherCycle。没有天气的世界什么都不动；倒计时是共用的，每个有天气的世界各走一次。
     pub(crate) fn advance_weather(&mut self) {
+        if !self.can_have_weather() {
+            return;
+        }
         let mut w = self.weather.clone();
         // 规则 `advance_weather` 关着时倒计时不走，雨和雷的强弱照样往现在的天气靠
         let advance = self.game_rules.on(Rule::ADVANCE_WEATHER);
@@ -336,6 +363,14 @@ impl Edits<'_> {
                         l.stack = None;
                     }
                 }
+                for o in self.lv.orbs.iter_mut().filter(|o| near(o.pos, crate::orb::SIZE)) {
+                    let p = o.pos.floor().as_ivec3();
+                    if !self.world.loaded(p.x >> 4, p.z >> 4) {
+                        continue;
+                    }
+                    o.hurt(5.0);
+                }
+                self.lv.orbs.retain(crate::orb::Orb::here);
                 for i in 0..self.lv.bodies.len() {
                     let c = self.lv.bodies[i].bbox;
                     if near((c.min + c.max).with_y(0.0) / 2.0 + DVec3::Y * c.min.y, c.max.y - c.min.y) {

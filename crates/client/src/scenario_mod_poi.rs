@@ -6,7 +6,7 @@
 //! - 保存走 `WorldData::capture` 加 `save::testkit::write`（和游戏里保存同一条路），读档走 `save::open` 加 `restore_mobs`，
 //!   放进新建的一局；世界目录是系统临时目录下的 `rmc-test-*`，测完删掉（断言失败也删）；
 //! - 读回来的那一局里的方块由测试直接写进 `game.world`，当作区块载入时就有的；
-//! - 旧存档、认不得的类型：改存出来的 `world.json`；
+//! - 旧存档、认不得的类型：改存出来的 `level.json`；
 //! - 期望值一律来自规格。
 
 use crate::inventory::Inventory;
@@ -80,22 +80,22 @@ impl TempWorld {
     }
 
     fn json(&self) -> PathBuf {
-        self.0.join(NAME).join("world.json")
+        save::testkit::overworld_dir(&self.0, NAME).join("level.json")
     }
 
     fn text(&self) -> String {
-        std::fs::read_to_string(self.json()).unwrap_or_else(|e| panic!("读不了 world.json：{e}"))
+        std::fs::read_to_string(self.json()).unwrap_or_else(|e| panic!("读不了 level.json：{e}"))
     }
 
     fn set_text(&self, s: &str) {
-        std::fs::write(self.json(), s).unwrap_or_else(|e| panic!("写不了 world.json：{e}"));
+        std::fs::write(self.json(), s).unwrap_or_else(|e| panic!("写不了 level.json：{e}"));
     }
 
     /// 读档，放进新建的一局。这一局的世界是空的，还没有走刻。
     fn load(&self) -> (Game, RulesDir) {
         let (mut g, r) = game();
         let mut l = save::open(&self.0, NAME).unwrap_or_else(|e| panic!("读存档失败：{e}"));
-        l.world.as_ref().expect("存档里应有 world.json").restore_mobs(&mut g.mobs);
+        l.world.as_ref().expect("存档里应有 world.json").overworld.restore_mobs(&mut g.mobs);
         l.save.finish();
         (g, r)
     }
@@ -142,8 +142,8 @@ fn 存档时方块已经不在() {
 fn 旧存档() {
     with_test_mods(concat!(module_path!(), "::旧存档"), || {
         let t = TempWorld::saved("poi-old", DESK);
-        let mut v: serde_json::Value = serde_json::from_str(&t.text()).expect("world.json 应是 JSON");
-        assert!(v.as_object_mut().expect("world.json 应是对象").remove("poi").is_some(), "前提：新存档里有兴趣点这一项");
+        let mut v: serde_json::Value = serde_json::from_str(&t.text()).expect("level.json 应是 JSON");
+        assert!(v.as_object_mut().expect("level.json 应是对象").remove("poi").is_some(), "前提：新存档里有兴趣点这一项");
         t.set_text(&v.to_string());
         assert!(!t.text().contains(DESK), "前提：去掉以后存档里没有兴趣点了");
         let (mut g, _r) = t.load();

@@ -14,6 +14,25 @@ impl View for Flat {
     }
 }
 
+#[test]
+fn lethal_thorns_credits_wolf_owner_before_loot() {
+    let mut mobs = empty();
+    mobs.world.drops = true;
+    let wolf = mobs.spawn(Kind::Wolf, at(1.0, 0.0), false, false);
+    let i = mobs.find(wolf).unwrap();
+    mobs.list[i].set(flag::TAME, true);
+    mobs.list[i].owner = Some([1, 2, 3, 4]);
+    let cow = mobs.spawn(Kind::Cow, at(2.0, 0.0), false, false);
+    let mut m = mobs.list.pop().unwrap();
+    assert_eq!(m.id, cow);
+    let owner = Owner { by: By::Mob(Kind::Wolf), id: wolf, pos: at(1.0, 0.0) };
+    let ty = crate::damage_type::vanilla().iter().find(|t| t.id == "minecraft:thorns").unwrap();
+    mobs.suffer_held(&Flat::default(), &mut m, &After::Hurt { damage: 50.0, ty }, &owner);
+    assert!(!m.alive());
+    assert_eq!(m.player_credit, Some(([1, 2, 3, 4], 100)));
+    assert!(mobs.out.events.iter().any(|e| matches!(e, Event::Xp { amount: 1..=3, .. })));
+}
+
 fn env(pos: DVec3) -> Env {
     Env { who: PLAYER, pos, eye: pos + DVec3::Y * 1.62, bbox: Aabb::at_feet(pos, 0.6, 1.8), seen: true, prey: true, sneaking: false, held: None, off: None, worn: [None; 4], look: DVec3::Z, aim: None, day: 6000.0, radius: 8, rain: false, thunder: false, clock: 6000, time: 0 }
 }

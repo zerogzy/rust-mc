@@ -31,7 +31,7 @@ fn 本人的客户端也用不了() {
     p.enter("Bob", 4);
     for who in ["Alice", "Bob"] {
         p.there(who, |g| {
-            g.inv.items = [None; 36];
+            g.inv.items = [const { None }; 36];
             (g.inv.items[0], g.inv.selected) = (Some(apple()), 0);
         });
         p.wait("手里有金苹果", |p| p.client(who).c.game.inv.selected_stack() == Some(apple()));

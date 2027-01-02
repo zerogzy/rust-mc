@@ -122,13 +122,13 @@ fn jar_world_spawn_survives_reopen() {
     let at = g.game().world_spawn.expect("新建的原版世界应有世界出生点");
     assert!(at.with_y(0).as_dvec3().length() > 32.0, "前提：这个种子的世界出生点应不在原点附近：{at}");
     g.close();
-    let mut v = g.json();
-    assert_eq!(v.get("world_spawn"), Some(&serde_json::json!([at.x, at.y, at.z])), "world.json 里应记着世界出生点");
+    assert_eq!(g.json().get("world_spawn"), Some(&serde_json::json!([at.x, at.y, at.z])), "world.json 里应记着世界出生点");
     g.reopen();
     assert_eq!(g.game().world_spawn, Some(at), "再打开后世界出生点应和存之前一样");
     g.close();
 
-    // 改成重算得不出来的值：打开后是它，说明用的是存下来的
+    // 改成重算得不出来的值：打开后是它，说明用的是存下来的。要改刚存的这一份，和 level.json 是同一次
+    let mut v = g.json();
     let other = at + IVec3::new(1000, 7, -500);
     v.insert("world_spawn".into(), serde_json::json!([other.x, other.y, other.z]));
     g.write_json(&v);

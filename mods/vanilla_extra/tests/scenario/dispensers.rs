@@ -48,7 +48,7 @@ fn arena(at: DVec3) -> (Game, Flat) {
     g.player.on_ground = true;
     g.time.set(18_000.0);
     (0..25).for_each(|_| drop(tick(&mut g, &mut w)));
-    assert_eq!((g.player.pos, worn(&g)), (at, [None; 5]), "前提：站着没动，什么也没穿");
+    assert_eq!((g.player.pos, worn(&g)), (at, [const { None }; 5]), "前提：站着没动，什么也没穿");
     (g, w)
 }
 
@@ -60,8 +60,8 @@ fn tick(g: &mut Game, w: &mut Flat) -> Vec<String> {
 
 /// 脚、腿、胸、头、副手。
 fn worn(g: &Game) -> [Slot; 5] {
-    let [a, b, c, d] = g.inv.armor;
-    [a, b, c, d, g.inv.offhand]
+    let [a, b, c, d] = g.inv.armor.clone();
+    [a, b, c, d, g.inv.offhand.clone()]
 }
 
 fn state(name: &str, props: &[(&str, &str)]) -> BlockId {
@@ -89,12 +89,12 @@ fn again(g: &mut Game, w: &mut Flat) -> Vec<String> {
 
 /// 发射器里剩下的。
 fn left(g: &mut Game, w: &mut Flat) -> Slot {
-    edit(w, &mut g.lv, |e| e.entity(FRONT - IVec3::Z).items.iter().flatten().next().copied())
+    edit(w, &mut g.lv, |e| e.entity(FRONT - IVec3::Z).items.iter().flatten().next().cloned())
 }
 
 /// 地上的东西。
-fn ground(g: &Game) -> Vec<Stack> {
-    g.drops.list.iter().map(|d| d.stack).collect()
+fn ground(g: &Game) -> Vec<&Stack> {
+    g.drops.list.iter().map(|d| &d.stack).collect()
 }
 
 fn times(heard: &[String], name: &str) -> usize {
@@ -103,15 +103,15 @@ fn times(heard: &[String], name: &str) -> usize {
 
 /// 没穿上，照平常扔出来：发射器空了，那一件在地上。
 #[track_caller]
-fn spat(g: &mut Game, w: &mut Flat, s: Stack, why: &str) {
+fn spat(g: &mut Game, w: &mut Flat, s: &Stack, why: &str) {
     assert_eq!((left(g, w), ground(g)), (None, vec![s]), "{why}：应扔在地上");
     g.drops.list.clear();
 }
 
 fn with(name: &str, equippable: &str) -> Stack {
     let mut s = stack(name, 1);
-    s.comps = components::load(&format!(r#"{{"minecraft:equippable":{equippable}}}"#));
-    assert!(!s.comps.is_empty(), "前提：组件写上了：{equippable}");
+    s.set_comps(components::load(&format!(r#"{{"minecraft:equippable":{equippable}}}"#)));
+    assert!(!s.comps().is_empty(), "前提：组件写上了：{equippable}");
     s
 }
 
@@ -155,8 +155,8 @@ fn 空着的格子就穿上() {
     for (name, slot, sound) in cases {
         let (mut g, mut w) = arena(THERE);
         let s = if name == "shield" { shield() } else { stack(name, 1) };
-        let heard = fire(&mut g, &mut w, "dispenser", s);
-        let mut want = [None; 5];
+        let heard = fire(&mut g, &mut w, "dispenser", s.clone());
+        let mut want = [const { None }; 5];
         want[slot] = Some(s);
         assert_eq!(worn(&g), want, "{name}");
         assert_eq!((left(&mut g, &mut w), ground(&g)), (None, vec![]), "{name}：只有这一件");
@@ -171,9 +171,9 @@ fn 占着的格子不换() {
         let was = Some(stack("golden_helmet", 1));
         *if slot == 4 { &mut g.inv.offhand } else { &mut g.inv.armor[slot] } = was;
         let before = worn(&g);
-        fire(&mut g, &mut w, "dispenser", s);
+        fire(&mut g, &mut w, "dispenser", s.clone());
         assert_eq!(worn(&g), before);
-        spat(&mut g, &mut w, s, "占着");
+        spat(&mut g, &mut w, &s, "占着");
         // 南瓜戴不上就留在发射器里，不是先发出去再掉在地上
         if slot == HEAD {
             fire(&mut g, &mut w, "dispenser", stack("carved_pumpkin", 1));
@@ -197,10 +197,10 @@ fn 组件说了算() {
         for text in list {
             let (mut g, mut w) = arena(THERE);
             let s = with("stick", text);
-            fire(&mut g, &mut w, "dispenser", s);
-            assert_eq!(g.inv.armor[HEAD], fits.then_some(s), "{text}");
+            fire(&mut g, &mut w, "dispenser", s.clone());
+            assert_eq!(g.inv.armor[HEAD].as_ref(), fits.then_some(&s), "{text}");
             if !fits {
-                spat(&mut g, &mut w, s, text);
+                spat(&mut g, &mut w, &s, text);
             }
         }
     }
@@ -209,9 +209,9 @@ fn 组件说了算() {
     let mut bare = stack("iron_helmet", 1);
     components::apply(&mut bare, &[("minecraft:equippable".to_string(), None)].into());
     assert!(components::get(&bare, "minecraft:equippable").is_none(), "前提：去掉了");
-    fire(&mut g, &mut w, "dispenser", bare);
-    assert_eq!(worn(&g), [None; 5]);
-    spat(&mut g, &mut w, bare, "去掉了组件");
+    fire(&mut g, &mut w, "dispenser", bare.clone());
+    assert_eq!(worn(&g), [const { None }; 5]);
+    spat(&mut g, &mut w, &bare, "去掉了组件");
 }
 
 // 数据包里的实体标签也认
@@ -231,10 +231,10 @@ fn 数据包的实体标签() {
     let _ = std::fs::remove_dir_all(&dir);
     g.cmd.engine = engine;
     let s = with("stick", r##"{slot:"head",allowed_entities:"#t:cattle"}"##);
-    fire(&mut g, &mut w, "dispenser", s);
-    spat(&mut g, &mut w, s, "只给牛");
+    fire(&mut g, &mut w, "dispenser", s.clone());
+    spat(&mut g, &mut w, &s, "只给牛");
     let s = with("stick", r##"{slot:"head",allowed_entities:"#t:people"}"##);
-    fire(&mut g, &mut w, "dispenser", s);
+    fire(&mut g, &mut w, "dispenser", s.clone());
     assert_eq!(g.inv.armor[HEAD], Some(s), "给人");
 }
 
@@ -244,24 +244,24 @@ fn 不在前面和旁观的不穿() {
     // 身子宽 0.6：中心离那一格 0.29 还碰得着，0.31 碰不着
     for (x, fits) in [(1.29, true), (1.31, false)] {
         let (mut g, mut w) = arena(DVec3::new(x, 64.0, 0.5));
-        fire(&mut g, &mut w, "dispenser", s);
-        assert_eq!(g.inv.armor[HEAD], fits.then_some(s), "站在 x = {x}");
+        fire(&mut g, &mut w, "dispenser", s.clone());
+        assert_eq!(g.inv.armor[HEAD].as_ref(), fits.then_some(&s), "站在 x = {x}");
         if !fits {
-            spat(&mut g, &mut w, s, "够不着");
+            spat(&mut g, &mut w, &s, "够不着");
         }
     }
     let (mut g, mut w) = arena(ASIDE);
     let yi = join(&mut g, THERE, GameMode::Spectator);
-    fire(&mut g, &mut w, "dispenser", s);
-    assert_eq!(g.as_player(yi, |g| worn(g)), Some([None; 5]), "旁观的");
-    spat(&mut g, &mut w, s, "旁观的");
+    fire(&mut g, &mut w, "dispenser", s.clone());
+    assert_eq!(g.as_player(yi, |g| worn(g)), Some([const { None }; 5]), "旁观的");
+    spat(&mut g, &mut w, &s, "旁观的");
     // 倒在地上的（`isAlive`）；身体 20 刻以后才拿走
     let (mut g, mut w) = arena(THERE);
     die(&mut g);
     let s = stack("carved_pumpkin", 1);
-    fire(&mut g, &mut w, "dispenser", s);
+    fire(&mut g, &mut w, "dispenser", s.clone());
     assert!(!g.player.alive() && g.player.vitals.death_time < 20, "前提：身体还在");
-    assert_eq!((g.inv.armor[HEAD], left(&mut g, &mut w)), (None, Some(s)), "死了的不戴，留在发射器里");
+    assert_eq!((g.inv.armor[HEAD].clone(), left(&mut g, &mut w)), (None, Some(s)), "死了的不戴，留在发射器里");
 }
 
 #[test]
@@ -271,12 +271,12 @@ fn 一次只给一个人() {
     let two = stack("carved_pumpkin", 2);
     let one = Some(stack("carved_pumpkin", 1));
     fire(&mut g, &mut w, "dispenser", two);
-    let heads = |g: &mut Game| (g.inv.armor[HEAD], g.as_player(yi, |g| g.inv.armor[HEAD]).unwrap());
+    let heads = |g: &mut Game| (g.inv.armor[HEAD].clone(), g.as_player(yi, |g| g.inv.armor[HEAD].clone()).unwrap());
     let first = heads(&mut g);
-    assert!(first == (one, None) || first == (None, one), "只有一个人戴上：{first:?}");
+    assert!(first == (one.clone(), None) || first == (None, one.clone()), "只有一个人戴上：{first:?}");
     assert_eq!(left(&mut g, &mut w), one, "发射器里还剩一个");
     again(&mut g, &mut w);
-    assert_eq!(heads(&mut g), (one, one), "第二次给另一个人");
+    assert_eq!(heads(&mut g), (one.clone(), one), "第二次给另一个人");
     assert_eq!((left(&mut g, &mut w), ground(&g)), (None, vec![]));
 }
 
@@ -290,7 +290,7 @@ fn 同一刻两个发射器() {
         edit(&mut w, &mut g.lv, |e| {
             for (p, facing) in [(north, "south"), (south, "north")] {
                 e.set(p, state("dispenser", &[("facing", facing), ("triggered", "false")]));
-                e.entity(p).items[0] = Some(s);
+                e.entity(p).items[0] = Some(s.clone());
             }
             let on = reg().default_of("redstone_block").unwrap();
             e.set(north - IVec3::Z, on);
@@ -309,12 +309,12 @@ fn 来不及穿的掉在地上() {
     let s = stack("iron_helmet", 1);
     for (who, wears) in [(PLAYER, Some(stack("golden_helmet", 1))), (PLAYER, None), (12_345, None)] {
         let (mut g, mut w) = arena(THERE);
-        g.inv.armor[HEAD] = wears;
-        g.lv.events.push(Event::Equip { who, slot: HEAD + 2, stack: s, at: FRONT });
+        g.inv.armor[HEAD] = wears.clone();
+        g.lv.events.push(Event::Equip { who, slot: HEAD + 2, stack: s.clone(), at: FRONT });
         tick(&mut g, &mut w);
         let fits = who == PLAYER && wears.is_none();
-        assert_eq!(g.inv.armor[HEAD], if fits { Some(s) } else { wears }, "{who} {wears:?}");
-        assert_eq!(ground(&g), if fits { vec![] } else { vec![s] }, "{who} {wears:?}");
+        assert_eq!(g.inv.armor[HEAD].as_ref(), if fits { Some(&s) } else { wears.as_ref() }, "{who} {wears:?}");
+        assert_eq!(ground(&g), if fits { vec![] } else { vec![&s] }, "{who} {wears:?}");
     }
     // 刚死的人、刚死的僵尸
     let (mut g, mut w) = arena(THERE);
@@ -324,9 +324,9 @@ fn 来不及穿的掉在地上() {
     let i = g.mobs.find(id).expect("还在");
     g.mobs.hurt_from(&Sight(&w), i, 1000.0, Cause::Magic, 0, None, 0.0);
     assert!(!g.mobs.get(id).unwrap().alive(), "前提：僵尸也死了");
-    g.lv.events.extend([PLAYER, id].map(|who| Event::Equip { who, slot: HEAD + 2, stack: s, at: FRONT }));
+    g.lv.events.extend([PLAYER, id].map(|who| Event::Equip { who, slot: HEAD + 2, stack: s.clone(), at: FRONT }));
     tick(&mut g, &mut w);
-    assert_eq!((g.inv.armor[HEAD], ground(&g).iter().filter(|d| **d == s).count()), (None, 2));
+    assert_eq!((g.inv.armor[HEAD].as_ref(), ground(&g).iter().filter(|d| **d == &s).count()), (None, 2));
 }
 
 // ---------------- 不扔出来的 ----------------
@@ -337,10 +337,10 @@ fn 南瓜没人戴就留着() {
     for name in ["carved_pumpkin", "zombie_head"] {
         let (mut g, mut w) = arena(ASIDE);
         let s = stack(name, 1);
-        let heard = fire(&mut g, &mut w, "dispenser", s);
+        let heard = fire(&mut g, &mut w, "dispenser", s.clone());
         if name == "zombie_head" {
             assert_eq!((times(&heard, DISPENSE), times(&heard, FAIL)), (1, 0), "{name}：{heard:?}");
-            spat(&mut g, &mut w, s, name);
+            spat(&mut g, &mut w, &s, name);
         } else {
             assert_eq!((left(&mut g, &mut w), ground(&g)), (Some(s), vec![]), "{name}：留在发射器里");
             assert_eq!((times(&heard, DISPENSE), times(&heard, FAIL)), (0, 1), "{name}：{heard:?}");
@@ -353,9 +353,9 @@ fn 投掷器不给人穿() {
     for name in ["iron_helmet", "carved_pumpkin"] {
         let (mut g, mut w) = arena(THERE);
         let s = stack(name, 1);
-        fire(&mut g, &mut w, "dropper", s);
-        assert_eq!(worn(&g), [None; 5], "{name}");
-        spat(&mut g, &mut w, s, name);
+        fire(&mut g, &mut w, "dropper", s.clone());
+        assert_eq!(worn(&g), [const { None }; 5], "{name}");
+        spat(&mut g, &mut w, &s, name);
     }
 }
 
@@ -382,13 +382,13 @@ fn 肯捡东西的生物才穿() {
             set_picks(&mut g, id, yes);
             let m = g.mobs.get(id).unwrap();
             assert!(m.item_by_slot(EquipmentSlot::Chest).is_none() && !m.has(flag::KEEP), "前提：{name} 没穿，会消失");
-            let heard = fire(&mut g, &mut w, "dispenser", s);
+            let heard = fire(&mut g, &mut w, "dispenser", s.clone());
             let m = g.mobs.get(id).expect("还在");
-            assert_eq!(m.item_by_slot(EquipmentSlot::Chest), yes.then_some(s), "{name} {yes}");
+            assert_eq!(m.item_by_slot(EquipmentSlot::Chest).as_ref(), yes.then_some(&s), "{name} {yes}");
             assert_eq!((m.has(flag::KEEP), m.drop_chances().0[EquipmentSlot::Chest as usize]), if yes { (true, 2.0) } else { (false, 0.085) }, "{name} {yes}");
             assert_eq!(times(&heard, "item.armor.equip_iron"), yes as usize, "{name} {yes}：{heard:?}");
             if !yes {
-                spat(&mut g, &mut w, s, name);
+                spat(&mut g, &mut w, &s, name);
             }
         }
     }
@@ -400,13 +400,13 @@ fn 生物占着的格子不换() {
     let id = still(&mut g, kind("zombie"), THERE, false);
     set_picks(&mut g, id, true);
     let was = Some(stack("golden_helmet", 1));
-    g.mobs.get_mut(id).unwrap().set_item_slot(EquipmentSlot::Head, was);
+    g.mobs.get_mut(id).unwrap().set_item_slot(EquipmentSlot::Head, was.clone());
     let s = stack("iron_helmet", 1);
-    fire(&mut g, &mut w, "dispenser", s);
+    fire(&mut g, &mut w, "dispenser", s.clone());
     assert_eq!(g.mobs.get(id).unwrap().item_by_slot(EquipmentSlot::Head), was);
-    spat(&mut g, &mut w, s, "占着");
+    spat(&mut g, &mut w, &s, "占着");
     let s = stack("carved_pumpkin", 1);
-    fire(&mut g, &mut w, "dispenser", s);
+    fire(&mut g, &mut w, "dispenser", s.clone());
     assert_eq!((left(&mut g, &mut w), ground(&g)), (Some(s), vec![]), "南瓜留在发射器里");
 }
 
@@ -420,14 +420,14 @@ fn 发射器给的怎么死都原样掉() {
     let m = g.mobs.get_mut(id).unwrap();
     m.set_item_slot(EquipmentSlot::Head, Some(stack("golden_helmet", 1)));
     m.set_drop_chance(EquipmentSlot::Head, 1.0);
-    fire(&mut g, &mut w, "dispenser", s);
-    assert_eq!(g.mobs.get(id).unwrap().item_by_slot(EquipmentSlot::Chest), Some(s), "前提：穿上了");
+    fire(&mut g, &mut w, "dispenser", s.clone());
+    assert_eq!(g.mobs.get(id).unwrap().item_by_slot(EquipmentSlot::Chest).as_ref(), Some(&s), "前提：穿上了");
     let i = g.mobs.find(id).expect("还在");
     g.mobs.hurt_from(&Sight(&w), i, 1000.0, Cause::Magic, 0, None, 0.0);
     assert!(!g.mobs.get(id).unwrap().alive(), "前提：打死了，不是玩家打的");
     (0..3).for_each(|_| drop(tick(&mut g, &mut w)));
-    let gear: Vec<Stack> = ground(&g).into_iter().filter(|s| s.durability() > 0).collect();
-    assert_eq!(gear, [s], "胸甲原样掉，头盔不掉");
+    let gear: Vec<&Stack> = ground(&g).into_iter().filter(|s| s.durability() > 0).collect();
+    assert_eq!(gear, [&s], "胸甲原样掉，头盔不掉");
 }
 
 // `Pig.canUseSlot`、`canDispenserEquipIntoSlot`：鞍只给大猪，标签 `can_equip_saddle` 里没有牛
@@ -437,15 +437,15 @@ fn 给猪装鞍() {
     for (k, baby, fits) in [(Kind::Pig, false, true), (Kind::Pig, true, false), (Kind::Cow, false, false)] {
         let (mut g, mut w) = arena(ASIDE);
         let id = still(&mut g, k, THERE, baby);
-        let heard = fire(&mut g, &mut w, "dispenser", s);
+        let heard = fire(&mut g, &mut w, "dispenser", s.clone());
         let m = g.mobs.get(id).expect("还在");
         assert_eq!((m.has(flag::SADDLE), m.has(flag::KEEP)), (fits, fits), "{k:?} {baby}");
         assert_eq!(times(&heard, "entity.pig.saddle"), fits as usize, "{k:?} {baby}：{heard:?}");
         if fits {
-            fire(&mut g, &mut w, "dispenser", s);
-            spat(&mut g, &mut w, s, "已经有鞍");
+            fire(&mut g, &mut w, "dispenser", s.clone());
+            spat(&mut g, &mut w, &s, "已经有鞍");
         } else {
-            spat(&mut g, &mut w, s, "装不上");
+            spat(&mut g, &mut w, &s, "装不上");
         }
     }
 }
@@ -464,9 +464,9 @@ fn 盔甲架也穿() {
     // 占着的、没有胳膊拿不了的、不让它穿的，扔出来
     let (zombies, stands) = (r#"{slot:"legs",allowed_entities:"minecraft:zombie"}"#, r#"{slot:"legs",allowed_entities:"minecraft:armor_stand"}"#);
     for s in [stack("golden_helmet", 1), shield(), with("stick", zombies)] {
-        fire(&mut g, &mut w, "dispenser", s);
+        fire(&mut g, &mut w, "dispenser", s.clone());
         assert_eq!(gear(&g), ["iron_helmet"], "{}", s.name());
-        spat(&mut g, &mut w, s, s.name());
+        spat(&mut g, &mut w, &s, s.name());
     }
     fire(&mut g, &mut w, "dispenser", with("stick", stands));
     fire(&mut g, &mut w, "dispenser", stack("iron_chestplate", 1));
@@ -476,7 +476,7 @@ fn 盔甲架也穿() {
     let (mut g, mut w) = arena(ASIDE);
     assert!(edit(&mut w, &mut g.lv, |e| e.put_stand(FRONT + IVec3::Z, 0.0)), "前提：放上了盔甲架");
     let s = stack("iron_helmet", 1);
-    fire(&mut g, &mut w, "dispenser", s);
+    fire(&mut g, &mut w, "dispenser", s.clone());
     assert!(gear(&g).is_empty());
-    spat(&mut g, &mut w, s, "隔着一格");
+    spat(&mut g, &mut w, &s, "隔着一格");
 }

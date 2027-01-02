@@ -12,7 +12,7 @@
 //! - "刷怪蛋物品页"是注册表里装着 `cow_spawn_egg` 的那一页，"原来页里的物品"取 `Builder::vanilla()` 的注册表里同一页；
 //! - "不会自然消失"看生物身上的 `flag::KEEP`（"走远也留着"）；
 //! - 存档：`WorldData::capture` 后用 `save::testkit::write` 写进 `rmc-test-*` 临时目录（和游戏保存同一条路），
-//!   看 `world.json` 里的 `mobs[].kind`，再用 `save::open` 读档、`restore_mobs` 放回一份新的 `Mobs`；临时目录测完删掉（断言失败也删）；
+//!   看主世界 `level.json` 里的 `mobs[].kind`，再用 `save::open` 读档、`restore_mobs` 放回一份新的 `Mobs`；临时目录测完删掉（断言失败也删）；
 //! - 期望值一律来自规格。
 
 use crate::interact::{EditWorld};
@@ -169,10 +169,6 @@ impl TempWorld {
         Self { root: save::testkit::temp_root(tag) }
     }
 
-    fn json(&self) -> PathBuf {
-        self.root.join(NAME).join("world.json")
-    }
-
     /// 把世界（带着 `mobs` 里的生物）写进存档，等写完。
     fn write(&self, mobs: &Mobs) {
         let p = Player::new(DVec3::new(0.5, 65.0, 0.5), GameMode::Survival);
@@ -180,16 +176,10 @@ impl TempWorld {
         save::testkit::write(&self.root, NAME, &HashMap::new(), w).unwrap_or_else(|e| panic!("写存档失败：{e}"));
     }
 
-    /// `world.json` 原样读成 JSON。
-    fn read_json(&self) -> serde_json::Value {
-        let b = std::fs::read(self.json()).unwrap_or_else(|e| panic!("读不了 world.json：{e}"));
-        serde_json::from_slice(&b).unwrap_or_else(|e| panic!("world.json 不是 JSON：{e}"))
-    }
-
     /// 存档里每只生物的种类名。
     fn kinds(&self) -> Vec<String> {
-        let v = self.read_json();
-        let list = v["mobs"].as_array().unwrap_or_else(|| panic!("world.json 里应有 mobs 列表：{v}"));
+        let v = save::testkit::level_json(&self.root, NAME);
+        let list = v["mobs"].as_array().unwrap_or_else(|| panic!("level.json 里应有 mobs 列表：{v}"));
         list.iter().map(|m| m["kind"].as_str().unwrap_or_else(|| panic!("生物的 kind 应是字符串：{m}")).to_string()).collect()
     }
 
@@ -197,7 +187,7 @@ impl TempWorld {
     fn load_mobs(&self) -> Mobs {
         let mut l = save::open(&self.root, NAME).unwrap_or_else(|e| panic!("读存档失败：{e}"));
         let mut mobs = Mobs::new(1);
-        l.world.as_ref().expect("存档里应有 world.json").restore_mobs(&mut mobs);
+        l.world.as_ref().expect("存档里应有 world.json").overworld.restore_mobs(&mut mobs);
         l.save.finish();
         drop(l);
         mobs
@@ -363,13 +353,13 @@ fn 模组卸掉以后() {
         }
         let t = TempWorld::new("entity-types-gone");
         t.write(&mobs);
-        let mut v = t.read_json();
-        let list = v["mobs"].as_array_mut().expect("world.json 里应有 mobs 列表");
-        assert_eq!(list.len(), 3, "前提：存了 3 只");
-        for m in &mut list[1..] {
-            m["kind"] = "gone_mod:thing".into();
-        }
-        std::fs::write(t.json(), serde_json::to_vec_pretty(&v).unwrap()).unwrap_or_else(|e| panic!("改不了 world.json：{e}"));
+        save::testkit::edit_level(&t.root, NAME, |v| {
+            let list = v["mobs"].as_array_mut().expect("level.json 里应有 mobs 列表");
+            assert_eq!(list.len(), 3, "前提：存了 3 只");
+            for m in &mut list[1..] {
+                m["kind"] = "gone_mod:thing".into();
+            }
+        });
         assert_eq!(t.kinds(), vec!["cow".to_string(), "gone_mod:thing".to_string(), "gone_mod:thing".to_string()], "前提：存档里是 1 头牛和 2 只 gone_mod:thing");
 
         let log = world::log::Capture::start();

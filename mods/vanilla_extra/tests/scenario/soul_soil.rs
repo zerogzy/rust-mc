@@ -42,7 +42,7 @@ fn jar_dig_drops_itself() {
             Some(t) => p.hold(t, NONE),
             None => p.ready(),
         }
-        assert_eq!(p.g.inv.items[0].map(|s| s.name()), tool, "前提：手上的东西");
+        assert_eq!(p.g.inv.items[0].as_ref().map(|s| s.name()), tool, "前提：手上的东西");
         p.g.drops.list.clear();
         assert_eq!(dig(&mut p, "soul_soil"), ticks, "{tool:?}");
         let drops: Vec<_> = p.g.drops.list.iter().map(|d| (d.stack.name(), d.stack.count)).collect();

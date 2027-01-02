@@ -75,7 +75,7 @@ fn shoot(g: &mut Game, w: &mut Flat, held: u32) {
 }
 
 fn arrows(g: &Game) -> Vec<Shot> {
-    g.mobs.shots.iter().filter(|s| s.arrow.is_some()).copied().collect()
+    g.mobs.shots.iter().filter(|s| s.arrow.is_some()).cloned().collect()
 }
 
 fn count(g: &Game, slot: usize) -> u8 {
@@ -89,16 +89,26 @@ fn person(name: &str, uuid: u128, pos: DVec3) -> Someone {
     s
 }
 
+// player-bow / 拉弓射箭 / 射手离线后不把飞行中的箭算给复用编号的人
+#[test]
+fn 射手离线清掉飞行中箭的归属() {
+    let (mut g, mut w) = archer(GameMode::Survival, 5);
+    shoot(&mut g, &mut w, 20);
+    assert_eq!(arrows(&g)[0].arrow.as_ref().unwrap().owner, g.id);
+    g.mobs.forget(g.id);
+    assert_eq!(arrows(&g)[0].arrow.as_ref().unwrap().owner, 0);
+}
+
 // player-bow / 拉弓射箭 / 拉满
 #[test]
 fn full_draw() {
     let (mut g, mut w) = archer(GameMode::Survival, 5);
     shoot(&mut g, &mut w, 20);
-    let [s] = arrows(&g)[..] else { panic!("应有一支箭，有 {}", g.mobs.shots.len()) };
+    let [s] = &arrows(&g)[..] else { panic!("应有一支箭，有 {}", g.mobs.shots.len()) };
     // 射出来以后至多走了一刻（乘 0.99）
     assert!((2.9..3.1).contains(&s.vel.length()), "{:?}", s.vel);
     assert!(s.vel.z > 2.9 && s.vel.x.abs() < 0.1, "朝着看的方向：{:?}", s.vel);
-    let a = s.arrow.unwrap();
+    let a = s.arrow.clone().unwrap();
     assert!(a.crit && a.pickup == Pickup::Allowed, "{a:?}");
     assert_eq!((count(&g, 9), g.inv.items[0].clone().unwrap().damage), (4, 1));
 }
@@ -118,9 +128,9 @@ fn tap_does_nothing() {
 fn half_draw() {
     let (mut g, mut w) = archer(GameMode::Survival, 5);
     shoot(&mut g, &mut w, 10);
-    let [s] = arrows(&g)[..] else { panic!("应有一支箭") };
+    let [s] = &arrows(&g)[..] else { panic!("应有一支箭") };
     assert!((1.15..1.35).contains(&s.vel.length()), "{:?}", s.vel);
-    assert!(!s.arrow.unwrap().crit);
+    assert!(!s.arrow.clone().unwrap().crit);
 }
 
 // player-bow / 拉弓射箭 / 换了手里的东西
@@ -170,10 +180,10 @@ fn the_first_kind_of_arrow_goes() {
         g.inv.items[tipped] = Some(swift(5));
         g.inv.items[plain] = st("arrow", 5);
         shoot(&mut g, &mut w, 20);
-        let [s] = arrows(&g)[..] else { panic!("应有一支箭") };
+        let [s] = &arrows(&g)[..] else { panic!("应有一支箭") };
         let want = if tipped_first { swift(1) } else { st("arrow", 1).unwrap() };
-        let a = s.arrow.unwrap();
-        assert_eq!((s.item, a.stack, a.pickup), (want.id, want, Pickup::Allowed));
+        let a = s.arrow.as_ref().unwrap();
+        assert_eq!((s.item, &a.stack, a.pickup), (want.id, &want, Pickup::Allowed));
         assert_eq!((count(&g, tipped), count(&g, plain)), if tipped_first { (4, 5) } else { (5, 4) });
     }
 }
@@ -185,10 +195,10 @@ fn creative_shoots_the_tipped_arrow_and_keeps_it() {
     g.inv.items[9] = Some(swift(5));
     g.inv.items[10] = st("arrow", 5);
     shoot(&mut g, &mut w, 20);
-    let [s] = arrows(&g)[..] else { panic!("应有一支箭") };
-    let a = s.arrow.unwrap();
-    assert_eq!((s.item, a.stack, a.pickup), (swift(1).id, swift(1), Pickup::CreativeOnly));
-    assert_eq!((g.inv.items[9], g.inv.items[10]), (Some(swift(5)), st("arrow", 5)));
+    let [s] = &arrows(&g)[..] else { panic!("应有一支箭") };
+    let a = s.arrow.as_ref().unwrap();
+    assert_eq!((s.item, &a.stack, a.pickup), (swift(1).id, &swift(1), Pickup::CreativeOnly));
+    assert_eq!((&g.inv.items[9], &g.inv.items[10]), (&Some(swift(5)), &st("arrow", 5)));
 }
 
 // player-bow / 用哪支箭 / 创造模式
@@ -196,8 +206,8 @@ fn creative_shoots_the_tipped_arrow_and_keeps_it() {
 fn creative_needs_no_arrows() {
     let (mut g, mut w) = archer(GameMode::Creative, 0);
     shoot(&mut g, &mut w, 20);
-    let [s] = arrows(&g)[..] else { panic!("应有一支箭") };
-    assert_eq!(s.arrow.unwrap().pickup, Pickup::CreativeOnly);
+    let [s] = &arrows(&g)[..] else { panic!("应有一支箭") };
+    assert_eq!(s.arrow.clone().unwrap().pickup, Pickup::CreativeOnly);
     assert_eq!(g.inv.items[0].clone().unwrap().damage, 0);
 }
 
@@ -275,8 +285,8 @@ fn stuck(mode: GameMode) -> (Game, Flat) {
     g.player.x_rot = 40.0;
     shoot(&mut g, &mut w, 20);
     ticks(&mut g, &mut w, 15);
-    let [s] = arrows(&g)[..] else { panic!("应有一支箭") };
-    assert!(s.arrow.unwrap().in_ground, "前提：扎在地上");
+    let [s] = &arrows(&g)[..] else { panic!("应有一支箭") };
+    assert!(s.arrow.clone().unwrap().in_ground, "前提：扎在地上");
     (g, w)
 }
 
@@ -305,8 +315,8 @@ fn a_tipped_arrow_comes_back_the_same() {
     g.player.x_rot = 40.0;
     shoot(&mut g, &mut w, 20);
     ticks(&mut g, &mut w, 15);
-    let [s] = arrows(&g)[..] else { panic!("应有一支箭") };
-    assert!(s.arrow.unwrap().in_ground, "前提：扎在地上");
+    let [s] = &arrows(&g)[..] else { panic!("应有一支箭") };
+    assert!(s.arrow.as_ref().unwrap().in_ground, "前提：扎在地上");
     assert_eq!(g.inv.items[9], Some(swift(2)), "前提：用掉一支");
     walk_over(&mut g, &mut w);
     assert!(arrows(&g).is_empty());
@@ -372,6 +382,26 @@ fn drawing_narrows_the_view() {
 fn left_handers_draw_on_the_left() {
     let (g, _rules) = crate::vanilla_extra::game();
     modtest::client::assert_hands_follow_main_arm(&g.lv.hooks, st("bow", 1).unwrap());
+}
+
+// player-bow / 玩家的箭 / 射死了掉东西（也掉经验球）
+#[test]
+fn shot_mobs_drop_experience() {
+    let (mut g, mut w) = archer(GameMode::Survival, 5);
+    let id = g.mobs.spawn(kind("zombie"), DVec3::new(0.5, 64.0, 5.5), false, false);
+    g.mobs.get_mut(id).unwrap().health = 1.0;
+    assert!(g.lv.orbs.is_empty() && g.player.xp.total == 0, "前提");
+    shoot(&mut g, &mut w, 20);
+    for _ in 0..5 {
+        if !g.mobs.get(id).expect("刚死，还没消失").alive() {
+            break;
+        }
+        ticks(&mut g, &mut w, 1);
+    }
+    assert!(!g.mobs.get(id).unwrap().alive(), "前提：射死了");
+    // 球可能正往玩家身上飞：地上的加上已经捡到的
+    let on_ground: i32 = g.lv.orbs.iter().map(|o| o.value * o.count).sum();
+    assert_eq!(on_ground + g.player.xp.total, 5);
 }
 
 // 回归：登记写的是全名，物品的名字不带 `minecraft:`，对不上时射出去的箭画成一张朝着相机的图标

@@ -505,7 +505,7 @@ fn jar_breaking_it_drops_everything() {
         drops.remove(i);
     }
     let [stand] = &drops[..] else { panic!("另外只掉酿造台自己：{drops:?}") };
-    assert_eq!((stand.name(), stand.count, stand.title.clone()), ("brewing_stand", 1, name));
+    assert_eq!((stand.name(), stand.count, stand.title().clone()), ("brewing_stand", 1, name));
 }
 
 // ---------------- 漏斗 ----------------

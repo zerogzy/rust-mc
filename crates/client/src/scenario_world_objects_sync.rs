@@ -124,7 +124,7 @@ fn 展示框里换东西() {
     let mut s = Stage::new();
     furnish(&mut s);
     s.tick();
-    let sword = Stack::named("diamond_sword", 1).map(|x| Stack { title: sim::item::Name::new("斩铁"), damage: 7, ..x });
+    let sword = Stack::named("diamond_sword", 1).map(|x| Stack { damage: 7, ..x }.with_title(sim::item::Name::new("斩铁")));
     s.act(|e| assert!(e.use_frame(0, sword.clone()).0, "前提：放得进去"));
     s.tick();
     s.same("放进去以后");
@@ -142,7 +142,7 @@ fn 动着的() {
     let at = |x: f64, y: f64| DVec3::new(x, y, 6.5);
     let sand = block("sand");
     s.lv().falling.push(sim::level::Falling { pos: at(3.5, 80.0), old: at(3.5, 80.0), vel: DVec3::ZERO, id: sand, time: 0, fall: 0.0, key: 0 });
-    s.lv().tnt.push(sim::level::Tnt { pos: at(30.5, 70.0), old: at(30.5, 70.0), vel: DVec3::new(0.02, 0.2, 0.0), fuse: 30, barrel: false, key: 0 });
+    s.lv().tnt.push(sim::level::Tnt { pos: at(30.5, 70.0), old: at(30.5, 70.0), vel: DVec3::new(0.02, 0.2, 0.0), fuse: 30, barrel: false, key: 0, by: 0 });
     let bottle = Stack::named("glass_bottle", 1).expect("前提：有玻璃瓶");
     s.lv().throw_item(at(12.5, 75.0), DVec3::new(0.3, 0.4, 0.0), bottle, 0.03, 0);
     s.lv().strike_as(IVec3::new(-20, 64, 6), true);
@@ -197,4 +197,94 @@ fn 倒下的树() {
         assert_eq!(s.shadow().timber[0].angle, a, "第 {t} 次");
         assert_eq!(s.shadow().timber[0].cells, s.c.game.lv.timber[0].cells);
     }
+}
+
+// experience-orbs / 经验球的样子和声音 / 图标和颜色
+#[test]
+fn 经验球的图标和颜色() {
+    for (value, icon) in [(1, 0), (3, 1), (7, 2), (17, 3), (2477, 10)] {
+        assert_eq!(crate::things::orb_icon(value), icon, "{value} 点经验球的贴图格");
+    }
+    assert_eq!(crate::things::orb_color(0.0), [127, 255, 3, 128], "第 0 刻的红、绿、蓝和透明度");
+}
+
+// experience-orbs / 经验球的样子和声音 / 捡走
+#[test]
+fn 捡走一个经验球时响一声并飞向玩家() {
+    let mut s = Stage::new();
+    let away = s.c.game.player.pos;
+    let spawn = away + DVec3::new(10.0, 0.25, 0.0);
+    let xp_before = s.c.game.player.xp.total;
+    let mut orb = sim::orb::Orb::new(spawn, DVec3::ZERO, 7);
+    orb.count = 3;
+    s.lv().add_orb(orb);
+    let key = s.lv().orbs[0].key;
+
+    let check_orb = |s: &Stage, count| {
+        let [real] = s.c.game.lv.orbs.as_slice() else { panic!("世界里应恰有一叠经验球") };
+        assert_eq!((real.key, real.value, real.count), (key, 7, count));
+        let shadow = s.shadow();
+        let [seen] = shadow.orbs.as_slice() else { panic!("影子里应恰有一叠经验球") };
+        // 数量只在真实世界里记，影子用编号、点数和位置核对。
+        assert_eq!((seen.key, seen.value), (key, 7));
+        assert!(seen.pos.distance(real.pos) < 1e-6, "球的位置应同步：{} 与 {}", seen.pos, real.pos);
+    };
+    let orb_sounds = |s: &Stage| {
+        s.fx.sounds.played.iter().filter(|(_, event, _, _)| event.contains("entity.experience_orb.")).cloned().collect::<Vec<_>>()
+    };
+    let target = |s: &Stage| {
+        let player = &s.c.game.player;
+        player.pos + DVec3::Y * (f64::from(player.eye_height) / 2.0)
+    };
+
+    // 先在 10 格外走一刻，让客户端认出球，再靠近拾取。
+    s.tick();
+    check_orb(&s, 3);
+    assert_eq!(s.c.game.player.xp.total, xp_before);
+    assert!(s.fx.orb_copies.is_empty(), "还没拾取时没有飞行副本");
+    assert!(orb_sounds(&s).is_empty(), "还没拾取时没有经验球声音");
+    let known_pos = s.shadow().orbs[0].pos;
+
+    s.c.game.teleport(spawn.x - 0.5, Some(away.y), spawn.z);
+    s.tick();
+    check_orb(&s, 2);
+    assert_eq!(s.c.game.player.xp.total, xp_before + 7, "一次拾取只给一份经验");
+    let sounds = orb_sounds(&s);
+    let [(category, event, volume, pitch)] = sounds.as_slice() else { panic!("拾取应恰响一声：{sounds:?}") };
+    assert_eq!(*category, 7, "玩家声音类别");
+    assert_eq!(event.strip_prefix("minecraft:").unwrap_or(event), "entity.experience_orb.pickup");
+    assert!((*volume - 0.1).abs() < 1e-6, "拾取音量应为 0.1，实际为 {volume}");
+    assert!((0.55..=1.25).contains(pitch), "拾取音高应在 0.55 到 1.25 之间，实际为 {pitch}");
+
+    let [copy] = s.fx.orb_copies.as_slice() else { panic!("拾取时应恰有一个飞向玩家的副本") };
+    assert_eq!(copy.by, s.c.game.id, "副本应飞向拾取者");
+    let start = copy.pos(target(&s), 0.0);
+    // 静止生成的球经过两刻，第二刻的下落和吸引合计位移不到 1/8 格。
+    assert!(start.distance(known_pos) < 0.125, "副本应从已知球的位置附近出发：{start} 与 {known_pos}");
+    for (age, samples) in [
+        (0, [(0.5, 1.0 / 36.0), (1.0, 1.0 / 9.0)]),
+        (1, [(0.0, 1.0 / 9.0), (1.0, 4.0 / 9.0)]),
+        (2, [(0.0, 4.0 / 9.0), (1.0, 1.0)]),
+    ] {
+        if age > 0 {
+            s.tick();
+        }
+        let [copy] = s.fx.orb_copies.as_slice() else { panic!("拾取后第 {age} 刻应恰有一个副本") };
+        for (pt, fraction) in samples {
+            let end = target(&s);
+            let expected = start + (end - start) * fraction;
+            let actual = copy.pos(end, pt);
+            assert!(actual.distance(expected) < 1e-6, "第 {age} 刻加 {pt}：副本在 {actual}，应在 {expected}");
+        }
+        if age == 0 {
+            // 冷却结束前退回 10 格外，余下两份留在原处。
+            s.c.game.teleport(away.x, Some(away.y), away.z);
+        }
+    }
+
+    s.tick();
+    assert!(s.fx.orb_copies.is_empty(), "经过 3 刻后飞行副本应移除");
+    check_orb(&s, 2);
+    assert_eq!(s.c.game.player.xp.total, xp_before + 7, "退开后经验不再增加");
+    assert_eq!(orb_sounds(&s), sounds, "飞行和移除期间没有再响拾取声");
 }

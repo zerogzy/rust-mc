@@ -201,6 +201,8 @@ enum Fx {
     Do(crate::ui::Do),
     /// 从模组菜单的格子里拿走了东西（`Slot.onTake`）。
     Took(sim::menu::TakeFn, Stack),
+    /// 从炉子的成品格拿走了东西。
+    Smelted(IVec3),
 }
 
 impl Container {
@@ -386,10 +388,10 @@ impl Container {
             self.bag.clone_from(&lv.ender);
             return;
         }
-        // 货架：8 个箱子各 27 格，东西在箱子物品自己的那包里
+        // 货架：8 个箱子各 27 格，东西在箱子物品自己身上
         if let Some((m, list)) = self.device.as_ref().and_then(|d| d.shelf) {
             let crates = lv.entities.get(&m).map_or(&[][..], |b| &b.items[..]);
-            self.bag = list.iter().flat_map(|&i| crates.get(i).cloned().flatten().map_or_else(|| vec![None; 27], |c| sim::tech::crates::contents(&lv.packs, &c))).collect();
+            self.bag = list.iter().flat_map(|&i| crates.get(i).cloned().flatten().map_or_else(|| vec![None; 27], |c| c.contents_sized(27))).collect();
             return;
         }
         let each = sim::level::slot_count(block);
@@ -693,7 +695,7 @@ impl Container {
             }
         }
         match (input, at) {
-            (ContainerInput::Pickup, _) => self.pickup(inv, lv, at, button),
+            (ContainerInput::Pickup, _) => self.pickup(inv, at, button),
             (ContainerInput::QuickMove, Some(i)) => self.quick_move(inv, lv, i),
             (ContainerInput::Swap, Some(i)) if button < 9 || button == 40 => self.swap(inv, i, button as usize),
             (ContainerInput::Clone, Some(i)) if infinite && inv.carried.is_none() => {
@@ -767,7 +769,7 @@ impl Container {
     fn spread(&mut self, inv: &mut Inventory, lv: &mut Level, kind: u8, set: &[SlotRef]) {
         if let [r] = *set {
             if kind < 2 && let Some(i) = self.slots.iter().position(|s| *s == r) {
-                self.pickup(inv, lv, Some(i), kind);
+                self.pickup(inv, Some(i), kind);
             }
             return;
         }
@@ -791,7 +793,7 @@ impl Container {
         inv.carried = c.with(left.max(0) as u8);
     }
 
-    fn pickup(&mut self, inv: &mut Inventory, lv: &mut Level, slot: Option<usize>, button: u8) {
+    fn pickup(&mut self, inv: &mut Inventory, slot: Option<usize>, button: u8) {
         let Some(i) = slot else {
             // 点窗外：左键丢整组，右键丢 1 个
             if let Some(c) = inv.carried.clone() {
@@ -819,7 +821,7 @@ impl Container {
         let cur = self.get(inv, r);
         if button == 1 && r != SlotRef::Show {
             if cur.clone().is_some_and(|s| s.name() == "toolbox") && inv.carried.is_some() {
-                return self.toolbox_add(inv, lv, r);
+                return self.toolbox_add(inv, r);
             }
             if self.stacked_on(inv, r) {
                 return;
@@ -1101,6 +1103,12 @@ impl Container {
 
     /// 从 `r` 这一格拿走了 `s`（`Slot.onTake`）。
     fn took(&mut self, r: SlotRef, s: Stack) {
+        // FurnaceResultSlot.onTake
+        if let (Some(Menu::Furnace(p)), SlotRef::Box(2)) = (self.menu, r)
+            && s.count > 0
+        {
+            self.fx.push(Fx::Smelted(p));
+        }
         if let SlotRef::Box(k) = r
             && s.count > 0
             && let Some(f) = self.rule(k).and_then(|m| m.on_take)
@@ -1169,8 +1177,8 @@ impl Container {
                 let rr = self.slots[k];
                 if rr == SlotRef::Result && self.ty.as_ref().is_some_and(|t| t.pickup_all_result) {
                     // 结果要么整份拿走要么不拿（`Slot.tryRemove`）
-                    if let Some(s) = self.result.filter(|s| s.same(&c) && s.count <= full - have) {
-                        have += self.take_result(inv).map_or(0, |_| s.count);
+                    if let Some(count) = self.result.as_ref().filter(|s| s.same(&c) && s.count <= full - have).map(|s| s.count) {
+                        have += self.take_result(inv).map_or(0, |_| count);
                     }
                     continue;
                 }
@@ -1193,15 +1201,16 @@ impl Container {
     }
 
     /// ToolboxItem.overrideOtherStackedOnMe：手上的东西按类塞进工具箱。
-    fn toolbox_add(&mut self, inv: &mut Inventory, lv: &mut Level, r: SlotRef) {
+    fn toolbox_add(&mut self, inv: &mut Inventory, r: SlotRef) {
         let (Some(b), Some(c)) = (self.get_raw(inv, r), inv.carried.clone()) else { return };
-        let mut items = sim::tech::toolbox::contents(&lv.packs, &b);
+        let mut items = b.contents_sized(sim::tech::toolbox::SLOTS);
         let n = sim::tech::toolbox::add_item(&mut items, &c);
         if n == 0 {
             return;
         }
         inv.carried = c.with(c.count - n);
-        self.set(inv, r, Some(Stack { tag: lv.pack(items), ..b }));
+        items.extend_from_slice(b.contents().get(sim::tech::toolbox::SLOTS..).unwrap_or_default());
+        self.set(inv, r, Some(b.with_contents(items)));
         self.fx.push(Fx::Out(UiOut::Sound { name: "item.bundle.insert", volume: 0.8, vary: true }));
     }
 

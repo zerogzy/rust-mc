@@ -38,9 +38,18 @@ use sim::mob::{Mob, Shot};
 use sim::player::Player;
 use std::sync::Arc;
 
-/// 专用服务器配置阶段给的：本机的方块、物品，加上世界里读出来的对话框和附魔。
-pub fn registries(engine: &sim::commands::Commands) -> Arc<protocol::RegistryAccess> {
-    let all = (*protocol::content::registries()).clone();
+/// 专用服务器和局域网来客都要按实际维度类型算光照。同名的类型也能被数据包覆盖。
+pub fn level_registries(kind: &world::dimension::DimensionType) -> Arc<protocol::RegistryAccess> {
+    let key = world::Identifier::parse("minecraft:dimension_type").unwrap();
+    let data = if kind.has_skylight { br#"{"has_skylight":true}"#.as_slice() } else { br#"{"has_skylight":false}"#.as_slice() };
+    let entry = protocol::RegistryEntry { id: kind.id, data: data.to_vec().into(), known_pack: None };
+    let types = protocol::RegistryAccess::builder().dynamic(key, vec![entry]).build().expect("只有当前维度类型");
+    Arc::new((*protocol::content::registries()).clone().with(types.registry(key).expect("刚放进去").clone()))
+}
+
+/// 专用服务器另外给世界里读出来的对话框和附魔。
+pub fn registries(engine: &sim::commands::Commands, kind: &world::dimension::DimensionType) -> Arc<protocol::RegistryAccess> {
+    let all = (*level_registries(kind)).clone();
     Arc::new(all.with(dialog::registry(engine.dialogs())).with(enchantment::registry(engine.enchantments())))
 }
 
@@ -186,8 +195,8 @@ impl Task<'_> {
         let near = interest::Interest::new(self.broadcast, self.viewer.player.pos, chunk, flight);
         entity.send(scene, self.to, ticked, &near, &self.mods);
         item.send(scene, self.to, ticked, &near);
-        object.send(scene.lv, self.to, &near);
-        display.send(scene.things, self.to, &near);
         player.send(scene, self.viewer, self.to, &near);
+        object.send(scene.lv, self.to, &near, self.viewer.id, player);
+        display.send(scene.things, self.to, &near);
     }
 }

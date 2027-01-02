@@ -50,7 +50,7 @@
 6 disk_gravel
 6 ore_emerald skip
 7 sculk_vein skip
-7 sculk_patch_deep_dark skip
+7 sculk_patch_deep_dark
 7 sulfur_spike_cluster skip
 7 sulfur_spike skip
 7 dripstone_cluster skip

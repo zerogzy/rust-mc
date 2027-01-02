@@ -24,8 +24,10 @@ use modjar::Jars;
 use modtest::Game;
 use sim::behavior::{BlockCtx, Plain};
 use sim::block_entity::{self, BlockEntityType, Tag};
+use sim::hooks::command::Feedback;
 use sim::hooks::{Env, LevelLoad, LevelUnload, ModDef, Registrar};
-use sim::item::{Name, Slot, Stack};
+use sim::components::{Comps, load};
+use sim::item::{Name, Slot, Stack, live_data};
 use sim::level::{BlockEntity, View, kind};
 use sim::menu::{MenuLogic, MenuSlot, MenuTypes, SlotAt};
 use sim::place::{Edits, UP, Use};
@@ -35,6 +37,7 @@ use std::ops::{Deref, DerefMut};
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use world::blocks::{BlockProps, reg};
 use world::log::Capture;
 use world::{AIR, BlockId};
@@ -104,6 +107,11 @@ fn stack(name: &str, n: u8) -> Stack {
 
 fn cobble(n: u8) -> Stack {
     stack("minecraft:cobblestone", n)
+}
+
+/// 内容随 `n` 变的一份补丁。
+fn patched(n: usize) -> Comps {
+    load(&format!("{{\"minecraft:custom_data\":{{rmc_test:{n}}}}}"))
 }
 
 fn dirt(n: u8) -> Stack {
@@ -467,21 +475,168 @@ fn engine_sees_what_java_wrote() {
 }
 
 // compat-bridge-block-entities / 格子和引擎是同一份 / 起过名字的物品挪一格
+// item-data / 兼容桥不留数据 / 从 Java 走一圈
 #[test]
 fn named_item_keeps_its_name_when_moved() {
     let (s, _l) = shared(MOD);
     let mut g = Play::new(s);
     set(&mut g, P, ours("bin"));
-    let sword = Stack { damage: 7, title: Name::new("小刀"), ..stack("minecraft:iron_sword", 1) };
+    let sword = Stack { damage: 7, ..stack("minecraft:iron_sword", 1) }.with_title(Name::new("小刀")).with_comps(patched(1));
     // 没动过的格子也要原样不变，包括名字
-    let other = Stack { title: Name::new("别动"), ..cobble(6) };
+    let other = cobble(6).with_title(Name::new("别动"));
     put(&mut g, P, 0, sword.clone());
     put(&mut g, P, 5, other.clone());
     use_block(&mut g, P, Some(stack("minecraft:diamond", 1)));
     let now = items(&g, P);
     assert_eq!(now, only(9, &[(1, sword), (5, other)]));
     let moved = now[1].clone().expect("第 1 格应有东西");
-    assert_eq!((moved.name(), moved.title.as_str(), moved.damage), ("iron_sword", "小刀", 7));
+    assert_eq!((moved.name(), moved.title().as_str(), moved.damage), ("iron_sword", "小刀", 7));
+}
+
+// item-data / 兼容桥不留数据 / Java 不用了就释放
+#[test]
+fn java_lets_go_of_item_data() {
+    in_child("java_lets_go_of_item_data", |dir| {
+        const BENCH: &str = "rmc_test_bench";
+        // 每个 27 格，一共 1026 件
+        const CHESTS: usize = 38;
+        copy_test_jar(&subdir(dir, "mods"), BENCH);
+        let s = start(dir);
+        let mut g = Play::new(&s);
+        let at = |i: usize| IVec3::new(5 + i as i32 % 8, 64, 5 + i as i32 / 8);
+        (0..CHESTS).for_each(|i| set(&mut g, at(i), state(&format!("{BENCH}:chest"))));
+        g.tick(2);
+        let base = live_data();
+        let upcalls = jvmbridge::upcalls();
+        for round in 0..3 {
+            for (chest, i) in (0..CHESTS).flat_map(|c| (0..27).map(move |i| (c, i))) {
+                let n = (round * CHESTS + chest) * 27 + i;
+                put(&mut g, at(chest), i, cobble(1).with_title(Name::new(&format!("第 {n} 件"))).with_comps(patched(n)));
+            }
+            g.tick(3);
+            assert!(live_data().data >= base.data + CHESTS * 27, "前提：每件的数据都不一样");
+        }
+        // 多的一次是测试模组听的 PlayerTickEvent
+        assert_eq!(jvmbridge::upcalls() - upcalls, 3 * 3 * (CHESTS as u64 + 1), "前提：每个方块实体每刻读一遍");
+        for c in 0..CHESTS {
+            edit(&mut g, |e| {
+                e.entity(at(c)).items.fill(None);
+                e.inventory_changed(at(c));
+            });
+        }
+        g.tick(2);
+        let end = Instant::now() + Duration::from_secs(5);
+        while live_data() != base && Instant::now() < end {
+            use_block(&mut g, at(0), None);
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert_eq!(live_data(), base, "5 秒以内应回到开始之前");
+    });
+}
+
+// item-data / 兼容桥不留数据 / Java 不用了就释放（引擎拆箱后不再走刻）
+#[test]
+fn removing_java_chest_releases_item_data() {
+    in_child("removing_java_chest_releases_item_data", |dir| {
+        const BENCH: &str = "rmc_test_bench";
+        copy_test_jar(&subdir(dir, "mods"), BENCH);
+        let s = start(dir);
+        let mut g = Play::new(&s);
+        let chest = state(&format!("{BENCH}:chest"));
+        let gc = P - IVec3::X;
+        set(&mut g, P, chest);
+        set(&mut g, gc, chest);
+        let base = live_data();
+
+        put(&mut g, P, 0, cobble(1).with_title(Name::new("拆箱前读过的圆石")));
+        assert_eq!(live_data().data, base.data + 1, "前提：箱里的圆石带着一条物品数据");
+        let upcalls = jvmbridge::upcalls();
+        g.tick(1);
+        assert_eq!(jvmbridge::upcalls() - upcalls, 3, "前提：两个箱子各走一刻，外加一次玩家每刻事件");
+
+        set(&mut g, P, AIR);
+        assert!(!g.lv.entities.contains_key(&P), "前提：引擎已移除原箱子的方块实体");
+        g.lv.events.clear(); // 丢掉拆箱产生的掉落事件持有的物品。
+
+        // 世界保持开启，只用邻格请求回收，不再走刻让 Java 重读原位置。
+        let end = Instant::now() + Duration::from_secs(5);
+        while live_data() != base && Instant::now() < end {
+            use_block(&mut g, gc, None);
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert_eq!(live_data(), base, "引擎拆箱后，Java 缓存应放开物品数据");
+    });
+}
+
+/// 先让 Java 缓存一只有东西的箱子，再走真正的世界命令入口。
+fn command_with_cached_java_chest(line: &str, expected: BlockId) {
+    let (s, _l) = shared(MOD);
+    let mut t = table::Table::new(s);
+    let p = table::AT;
+    let chest = "rmc_test_menus:lifecycle_chest";
+    t.put(p, chest);
+    game::access::edit(&mut t.w, &mut t.g.lv, |e| {
+        e.entity(p).items[0] = Some(cobble(5));
+    });
+    assert_eq!(t.ask(chest), ["箱子读到 5 个，第 1 次"], "前提：Java 已读入箱子里的物品");
+    t.g.lv.events.clear();
+    t.g.set_world_allow_commands(true);
+
+    let log = Capture::start();
+    let feedback = t.g.run_line(line, &mut t.w);
+    assert!(matches!(feedback.as_slice(), [Feedback::Success(_)]), "命令应成功：{feedback:?}");
+    assert_eq!(t.block(p), expected, "命令应替换原来箱子所在的方块");
+    assert!(!t.g.lv.entities.contains_key(&p), "命令应清掉引擎里的箱子方块实体");
+    assert!(
+        !t.g.lv.events.iter().any(|e| matches!(e, sim::level::Event::Pop { .. } | sim::level::Event::Throw { .. })),
+        "箱里的东西不应掉出来",
+    );
+    assert_eq!(said(&log.lines()), ["箱子已移除"], "命令结束前应通知 Java 移除箱子一次");
+}
+
+#[test]
+fn strict_setblock_removes_cached_java_chest() {
+    command_with_cached_java_chest("/setblock 2 64 2 minecraft:air strict", AIR);
+}
+
+#[test]
+fn clone_clears_cached_java_chest_at_destination() {
+    // 平地的 y=63 是石头，复制到放箱子的那一格。
+    command_with_cached_java_chest("/clone 2 63 2 2 63 2 2 64 2", world::STONE);
+}
+
+#[test]
+fn unavailable_read_keeps_cached_java_chest() {
+    let (s, _l) = shared(MOD);
+    let mut g = Play::new(s);
+    let chest = ours("lifecycle_chest");
+    set(&mut g, P, chest);
+    put(&mut g, P, 0, cobble(5));
+    let log = Capture::start();
+    use_block(&mut g, P, None);
+    assert_eq!(said(&log.lines()), ["箱子读到 5 个，第 1 次"], "前提：有读权限的回调能读到箱子");
+
+    set(&mut g, P + IVec3::Y, world::STONE);
+    assert_eq!(g.world.block(P), chest, "箱子仍在原地");
+    assert_eq!(items(&g, P), only(27, &[(0, cobble(5))]));
+    use_block(&mut g, P, None);
+    assert_eq!(
+        said(&log.lines()),
+        ["箱子读到 5 个，第 1 次", "只读回调没有读到箱子", "箱子读到 5 个，第 2 次"],
+        "只读回调应返回空，下一次能读时应接着用原来的 Java 对象",
+    );
+}
+
+#[test]
+fn java_replacement_calls_set_removed_once() {
+    let (s, _l) = shared(MOD);
+    let mut g = Play::new(s);
+    set(&mut g, P, ours("lifecycle_chest"));
+    let log = Capture::start();
+    // 剪刀回调先读自己的箱子，再从 Java 里换成另一种带方块实体的方块。
+    use_block(&mut g, P, Some(stack("minecraft:shears", 1)));
+    assert_eq!(g.world.block(P), ours("clock"), "Java 应已换上计时方块");
+    assert_eq!(said(&log.lines()), ["箱子已移除"], "同一次替换只应调用旧箱子的 setRemoved 一次");
 }
 
 // compat-bridge-block-entities / 格子和引擎是同一份 / 先撒东西再拆方块不会多出来
@@ -812,6 +967,50 @@ fn quick_move_with_no_room_changes_nothing() {
     let hand = [(36, dirt(5))];
     let before = menu_slots(&g, P, &hand);
     assert_eq!(shift_bin(&mut g, 36, &hand), before);
+}
+
+// item-data / 兼容桥不留数据 / 从 Java 走一圈
+#[test]
+fn shift_click_keeps_item_data() {
+    let (s, _l) = shared(MOD);
+    let mut g = Play::new(s);
+    set(&mut g, P, ours("bin"));
+    let sword = Stack { damage: 7, ..stack("minecraft:iron_sword", 1) }.with_title(Name::new("小刀")).with_comps(patched(2));
+    put(&mut g, P, 0, sword.clone());
+    let after = shift_bin(&mut g, 0, &[]);
+    assert_eq!(after.into_iter().flatten().collect::<Vec<_>>(), [sword]);
+}
+
+// item-data / 兼容桥不留数据 / Shift 搬走后释放数据
+#[test]
+fn shift_click_releases_item_data() {
+    in_child("shift_click_releases_item_data", |dir| {
+        const BENCH: &str = "rmc_test_bench";
+        let mods = subdir(dir, "mods");
+        copy_test_jar(&mods, MOD);
+        copy_test_jar(&mods, BENCH);
+        let s = start(dir);
+        let mut g = Play::new(&s);
+        set(&mut g, P, ours("bin"));
+        let gc = P - IVec3::X;
+        set(&mut g, gc, state(&format!("{BENCH}:chest")));
+        let base = live_data();
+
+        let sword = stack("minecraft:iron_sword", 1).with_title(Name::new("搬走的剑")).with_comps(patched(3));
+        put(&mut g, P, 0, sword.clone());
+        assert_eq!(live_data().data, base.data + 1, "前提：剑带着一条物品数据");
+        let after = shift_bin(&mut g, 0, &[]);
+        assert_eq!(after, only(45, &[(44, sword)]), "前提：剑已从容器搬到玩家那边");
+        drop(after);
+
+        // 用邻格请求回收，保持世界开启，也不重读或移除刚关上的容器。
+        let end = Instant::now() + Duration::from_secs(5);
+        while live_data() != base && Instant::now() < end {
+            use_block(&mut g, gc, None);
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert_eq!(live_data(), base, "Shift 搬走并丢弃剑后，容器的 Java 缓存应已放开物品数据");
+    });
 }
 
 // compat-bridge-menus / 还能不能开着 / 方块没了

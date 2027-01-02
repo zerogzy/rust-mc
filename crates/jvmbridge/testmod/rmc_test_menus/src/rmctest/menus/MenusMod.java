@@ -15,6 +15,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.Container;
 import net.minecraft.world.ContainerHelper;
 import net.minecraft.world.Containers;
@@ -37,6 +38,8 @@ import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LevelReader;
+import net.minecraft.world.level.ScheduledTickAccess;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.EntityBlock;
@@ -110,6 +113,7 @@ public class MenusMod {
     static final DeferredBlock<StoreBlock> BAD_SCREEN = block("bad_screen", p -> new StoreBlock(p, (pos, state) -> new Store(MenusMod.STORE_BE.get(), pos, state, 9, "bad_screen")));
     static final DeferredBlock<StoreBlock> ODD_SCREEN = block("odd_screen", p -> new StoreBlock(p, (pos, state) -> new Store(MenusMod.STORE_BE.get(), pos, state, 9, "odd_screen")));
     static final DeferredBlock<BadItemsBlock> BAD_ITEMS = block("bad_items", BadItemsBlock::new);
+    static final DeferredBlock<LifecycleChestBlock> LIFECYCLE_CHEST = block("lifecycle_chest", LifecycleChestBlock::new);
     static final DeferredBlock<StoolBlock> STOOL =block("stool", p -> new StoolBlock(p, () -> MenusMod.SEAT.get()));
     static final DeferredBlock<StoolBlock> BAD_STOOL = block("bad_stool", p -> new StoolBlock(p, () -> MenusMod.BAD_SEAT.get()));
     static final DeferredBlock<StoolBlock> MOB_STOOL = block("mob_stool", p -> new StoolBlock(p, () -> MenusMod.MOB.get()));
@@ -120,6 +124,8 @@ public class MenusMod {
     static final DeferredHolder<BlockEntityType<?>, BlockEntityType<Clock>> CLOCK_BE = type("clock", Clock::new, () -> Set.of(CLOCK.get()));
     static final DeferredHolder<BlockEntityType<?>, BlockEntityType<Store>> CRATE_BE =
             type("crate", (pos, state) -> new Store(MenusMod.CRATE_BE.get(), pos, state, 27, "crate"), () -> Set.of(CRATE.get()));
+    static final DeferredHolder<BlockEntityType<?>, BlockEntityType<LifecycleChest>> LIFECYCLE_CHEST_BE =
+            type("lifecycle_chest", LifecycleChest::new, () -> Set.of(LIFECYCLE_CHEST.get()));
     static final DeferredHolder<BlockEntityType<?>, BlockEntityType<Store>> STORE_BE =
             type("store", (pos, state) -> new Store(MenusMod.STORE_BE.get(), pos, state, 9, "none"),
                     () -> Set.of(BAD_CLOCK.get(), METER.get(), OLD_METER.get(), NO_MENU.get(), NO_SCREEN.get(), BAD_MOVE.get(), BAD_SCREEN.get(), ODD_SCREEN.get(), BAD_ITEMS.get()));
@@ -280,6 +286,57 @@ public class MenusMod {
                 player.openMenu(m);
             }
             return InteractionResult.SUCCESS;
+        }
+    }
+
+    /** 27 格，记录移除回调和这个 Java 对象本身的读次数。 */
+    static class LifecycleChest extends Store {
+        int reads;
+
+        LifecycleChest(BlockPos pos, BlockState state) {
+            super(LIFECYCLE_CHEST_BE.get(), pos, state, 27, "crate");
+        }
+
+        @Override
+        public void setRemoved() {
+            super.setRemoved();
+            say("箱子已移除");
+        }
+    }
+
+    /** 空手读取第一格，剪刀换成计时方块，上方放石头时试着在只读回调里读取自己。 */
+    static class LifecycleChestBlock extends StoreBlock {
+        LifecycleChestBlock(Properties p) {
+            super(p, LifecycleChest::new);
+        }
+
+        @Override
+        protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hit) {
+            LifecycleChest chest = (LifecycleChest) level.getBlockEntity(pos);
+            chest.reads++;
+            say("箱子读到 " + chest.getItem(0).getCount() + " 个，第 " + chest.reads + " 次");
+            return InteractionResult.SUCCESS;
+        }
+
+        @Override
+        protected InteractionResult useItemOn(
+                ItemStack held, BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hit) {
+            if (!held.is(Items.SHEARS)) {
+                return InteractionResult.TRY_WITH_EMPTY_HAND;
+            }
+            if (level.getBlockEntity(pos) instanceof LifecycleChest) {
+                level.setBlockAndUpdate(pos, CLOCK.get().defaultBlockState());
+            }
+            return InteractionResult.SUCCESS;
+        }
+
+        @Override
+        protected BlockState updateShape(BlockState state, LevelReader level, ScheduledTickAccess ticks, BlockPos pos,
+                Direction direction, BlockPos neighbor, BlockState neighborState, RandomSource random) {
+            if (direction == Direction.UP && neighborState.getBlock() == Blocks.STONE) {
+                say(level.getBlockEntity(pos) == null ? "只读回调没有读到箱子" : "只读回调读到了箱子");
+            }
+            return state;
         }
     }
 

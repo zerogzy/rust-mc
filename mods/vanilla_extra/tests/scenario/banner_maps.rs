@@ -16,7 +16,7 @@ use world::{AIR, STONE, reg};
 
 /// 叫 `name` 的 `color` 色旗帜；空的是没起名。
 fn named(color: &str, name: &str) -> Stack {
-    Stack { title: Name::new(name), ..stack(&format!("{color}_banner"), 1) }
+    stack(&format!("{color}_banner"), 1).with_title(Name::new(name))
 }
 
 /// 新建一张中心在 (x, z) 那一片的地图，返回编号。
@@ -90,7 +90,7 @@ fn explorer_maps_mark_banners_too() {
     let item = Some(Stack { tag: map, ..stack("plains_village_map", 1) });
     for want in [1, 0] {
         go(&mut g, SPOT);
-        g.inv.items[0] = item;
+        g.inv.items[0] = item.clone();
         use_on(&mut g, &mut w, SPOT, -IVec3::Z);
         tick(&mut g, &mut w);
         assert_eq!(marks(&g, map).len(), want, "点一下加上，再点一下去掉");
@@ -296,7 +296,7 @@ fn marks_survive_saving() {
 fn drop_banners_field(dir: &Path) {
     let p = dir.join("world.json");
     let mut v: serde_json::Value = serde_json::from_slice(&std::fs::read(&p).expect("应有 world.json")).expect("应是 JSON");
-    let maps = v["level"]["maps"].as_array_mut().expect("应存着地图");
+    let maps = v["shared"]["maps"].as_array_mut().expect("应存着地图");
     assert_eq!(maps.len(), 1, "前提：一张图");
     let old = maps[0].as_object_mut().expect("地图是一个对象").remove("banners");
     assert!(old.is_some(), "前提：新存档里有 banners");

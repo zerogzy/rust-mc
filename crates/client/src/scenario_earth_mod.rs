@@ -337,8 +337,9 @@ impl<'a> World<'a> {
     fn close(mut self) {
         let mut o = self.o.take().expect("世界没打开");
         session::close(&mut o.save, &mut o.streamer, &o.lod, &mut o.camera, Info { name: &o.name, seed: o.seed, bare: &o.bare });
-        for f in ["world.json", "generated.json", "regions/r.0.0.bin", "regions/r.-1.0.bin"] {
-            assert!(self.root.join(OLD).join(f).is_file(), "前提：保存以后应有 {f}");
+        assert!(self.root.join(OLD).join("world.json").is_file(), "前提：保存以后应有 world.json");
+        for f in ["level.json", "generated.json", "region/r.0.0.bin", "region/r.-1.0.bin"] {
+            assert!(testkit::overworld_dir(self.root, OLD).join(f).is_file(), "前提：保存以后主世界的目录里应有 {f}");
         }
     }
 }
