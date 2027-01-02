@@ -7,12 +7,21 @@ use crate::{commands::nbt::Tag, components, item::Stack};
 impl Stack {
     /// 显式关也优先于附魔。附魔书靠默认组件发光，储存的附魔本身不参与。
     pub fn has_foil(&self) -> bool {
-        if let Some(Tag::Byte(on)) = components::get(self, "minecraft:enchantment_glint_override") {
-            return on != 0;
+        const KEY: &str = "minecraft:enchantment_glint_override";
+        let patch = components::patch(&self.comps);
+        match patch.get(KEY) {
+            Some(Some(Tag::Byte(on))) => return *on != 0,
+            None => {
+                if let Some(Tag::Byte(on)) = components::default_of(self.id, KEY) {
+                    return on != 0;
+                }
+            }
+            _ => {}
         }
-        if self.name() == "compass" && components::get(self, "minecraft:lodestone_tracker").is_some() {
+        // 26.3 组件表中指南针没有默认磁石，所有物品的默认附魔都是空。只借用补丁，避免每帧复制附魔表。
+        if self.name() == "compass" && matches!(patch.get("minecraft:lodestone_tracker"), Some(Some(_))) {
             return true;
         }
-        matches!(components::get(self, "minecraft:enchantments"), Some(Tag::Compound(c)) if !c.is_empty())
+        matches!(patch.get("minecraft:enchantments"), Some(Some(Tag::Compound(c))) if !c.is_empty())
     }
 }

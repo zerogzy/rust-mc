@@ -29,11 +29,12 @@ pub struct Canvas {
     pub h: u32,
     pub px: Vec<u8>,
     depth: Vec<f32>,
+    offset: Option<[f32; 2]>,
 }
 
 impl Canvas {
     pub fn new(w: u32, h: u32) -> Self {
-        Self { w, h, px: vec![0; (w * h * 4) as usize], depth: vec![f32::NEG_INFINITY; (w * h) as usize] }
+        Self { w, h, px: vec![0; (w * h * 4) as usize], depth: vec![f32::NEG_INFINITY; (w * h) as usize], offset: None }
     }
 
     pub fn tri(&mut self, t: &Texture, a: V, b: V, c: V, blend: bool) {
@@ -41,7 +42,13 @@ impl Canvas {
     }
 
     pub fn tri_foil(&mut self, t: &Texture, a: V, b: V, c: V, blend: bool, foil: Option<(&[u8], bool)>) {
-        let ticks = gfx::gui::glint_ticks();
+        let foil = foil.map(|(tex, armor)| {
+            let offset = *self.offset.get_or_insert_with(|| {
+                let ticks = gfx::gui::glint_ticks();
+                [ticks % 110_000.0 / 110_000.0, ticks % 30_000.0 / 30_000.0]
+            });
+            (tex, armor, offset)
+        });
         let area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
         if area.abs() < 1e-9 {
             return;
@@ -77,11 +84,11 @@ impl Canvas {
                 let d = di * 4;
                 let sa = if blend { alpha as f32 / 255.0 } else { 1.0 };
                 let da = self.px[d + 3] as f32 / 255.0 * (1.0 - sa);
-                let shine = foil.map_or([0.0; 3], |(tex, armor)| {
+                let shine = foil.map_or([0.0; 3], |(tex, armor, offset)| {
                     let (sin, cos) = (std::f32::consts::PI / 18.0).sin_cos();
                     let (u, v) = if armor { (u * 0.16, v * 0.32) } else { (u * 0.5, v * 0.5) };
-                    let x = (u * cos - v * sin - ticks % 110_000.0 / 110_000.0) * 128.0 - 0.5;
-                    let y = (u * sin + v * cos + ticks % 30_000.0 / 30_000.0) * 128.0 - 0.5;
+                    let x = (u * cos - v * sin - offset[0]) * 128.0 - 0.5;
+                    let y = (u * sin + v * cos + offset[1]) * 128.0 - 0.5;
                     let (i, j) = (x.floor() as i32, y.floor() as i32);
                     let (dx, dy) = (x - x.floor(), y - y.floor());
                     std::array::from_fn(|k| {
