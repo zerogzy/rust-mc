@@ -196,6 +196,8 @@ pub struct Environment {
     pub fog_color: [f32; 3],
     /// 头在水里时的雾从几格开始、几格全是雾。
     pub water_fog: [f32; 2],
+    /// 准星下的攻击提示：0 无，1～17 为进度宽度加一，18 为满蓄力。
+    pub attack_indicator: u8,
     /// 画不画地平线下的暗盘。
     pub dark_disc: bool,
     /// 原版环境属性（时间线求值后），排列见 prelude.wgsl 的 Frame.env。
@@ -1086,6 +1088,7 @@ impl PostSystem {
         u[c + 4..c + 8].copy_from_slice(&[mode as f32, range, 0.0, 0.0]);
         u[c + 8..c + 11].copy_from_slice(&env.fog_color);
         u[c + 12..c + 14].copy_from_slice(&env.water_fog);
+        u[c + 14] = env.attack_indicator as f32;
         self.taa_valid = taa_on;
         let ub: &[u8] = unsafe { std::slice::from_raw_parts(u.as_ptr().cast(), u.len() * 4) };
         self.frame_buf.write(frame as u64 * FRAME_UNIFORM, ub);
@@ -1250,7 +1253,8 @@ impl PostSystem {
             let s = (flags >> 4 & 15).max(1) as f32 * 10.0;
             let off = env.attrs[5][3] as u32;
             let (cx, cy) = (w as f32 * 0.5 + (off >> 12) as f32 - 2048.0, h as f32 * 0.5 + (off & 4095) as f32 - 2048.0);
-            add([cx - s, cy - s, cx + s, cy + s]);
+            let bottom = if env.attack_indicator == 0 { s } else { s * 2.7 };
+            add([cx - s, cy - s, cx + s, cy + bottom]);
         }
         if flags & 8 != 0 {
             // 枪的准星：张开时最远的一头

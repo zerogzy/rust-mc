@@ -388,10 +388,14 @@ impl Interact {
         (self.destroying, self.progress)
     }
 
-    /// 测试用：攻击冷却蓄了几刻（打一下清 0，每刻 +1；开始时是 100，算满）。
-    #[doc(hidden)]
+    /// 攻击冷却蓄了几刻（打一下清 0，每刻 +1；开始时是 100，算满）。
     pub fn attack_strength(&self) -> u32 {
         self.strength
+    }
+
+    /// 客户端预测不结算伤害，只重置攻击提示用的计时。
+    pub fn predict_attack(&mut self) {
+        self.strength = 0;
     }
 
     /// 连着别的服务器：手在客户端的预测里动，身体和画面要看的抄过来。

@@ -371,6 +371,9 @@ use game::inventory;
 mod curio;
 mod outfit;
 mod options;
+mod hud_options;
+#[cfg(test)]
+mod scenario_hud_options;
 mod multiplayer;
 mod replica;
 #[allow(dead_code)] // 有几个只有测试用
@@ -2421,6 +2424,7 @@ impl App {
         let env = gfx::Environment {
             fog_color: steps.apply(at.color(foggy, water.color), at),
             water_fog: [water.start, fog::water_end(water, attrs[11][1])],
+            attack_indicator: 0,
             dark_disc: horizon.dark_disc(my_eye, me.eye_water),
             sun_dir: sun,
             moon_dir: moon,
@@ -4194,6 +4198,10 @@ impl App {
                 let p = &self.camera.game.player;
                 let creative = p.mode == GameMode::Creative;
                 let spectator = p.mode == GameMode::Spectator;
+                g.attack = hud_options::Attack::read(&self.camera, self.options.attack_indicator % 3);
+                if let Some((_, env)) = scene.as_mut() {
+                    env.attack_indicator = g.attack.cross();
+                }
                 // 模组插了层、订阅了层事件时照完整的层顺序画（mod-client-events D6），下面各处不再画这些层
                 let content = modapi::client::ClientContent::of(&hooks);
                 let walk = self.in_world && gui::hudwalk::wanted(content, bus);
@@ -6667,7 +6675,7 @@ impl interact::EditWorld for WorldEdit<'_> {
 /// 准星贴图（gui/sprites/hud/crosshair.png）。
 /// 进程开始的时候（准星转圈这种按真实时间走的动画用）。
 static START: std::sync::LazyLock<Instant> = std::sync::LazyLock::new(Instant::now);
-static CROSSHAIR: world::swap::Swap<assets::Rgba> = world::swap::Swap::new();
+static CROSSHAIR: world::swap::Swap<hud_options::Crosshair> = world::swap::Swap::new();
 /// 裂纹贴图 destroy_stage_0..9 在贴图数组里的第一层。
 const CRACK_LAYER: u32 = 0;
 

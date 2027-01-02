@@ -205,6 +205,7 @@ pub struct Gui {
     pub ctrl: bool,
     /// 玩家的基础攻击速度（武器的提示框用）。
     pub attack_speed: f64,
+    pub attack: crate::hud_options::Attack,
     /// 鼠标位置（GUI 像素）。
     pub mouse: (f32, f32),
     /// 部分刻（模组自己画的界面要）。
@@ -306,6 +307,7 @@ impl Gui {
             shift: false,
             ctrl: false,
             attack_speed: 4.0,
+            attack: Default::default(),
             screen: None,
             mouse: (0.0, 0.0),
             partial: 0.0,
@@ -776,6 +778,15 @@ impl Gui {
             if let Some(s) = inv.items[i].clone() {
                 let pop = inv.pop[i] as f32 - pt;
                 self.item(cv, s, cx - 88.0 + 20.0 * i as f32, h - 19.0, pop);
+            }
+        }
+        if let Some((x, y, n)) = self.attack.bar_rect(self.size.0 as i32, h as i32, self.look.left_handed) {
+            if let Some(r) = self.sprite("hud/hotbar_attack_indicator_background") {
+                cv.blit(r, x as f32, y as f32, 18.0, 18.0);
+            }
+            if n > 0 && let Some(r) = self.sprite("hud/hotbar_attack_indicator_progress") {
+                let height = r.h as f32 * n as f32 / 18.0;
+                cv.blit_sub(r, x as f32, (y + 18 - n) as f32, 18.0, n as f32, 0.0, r.h as f32 - height, r.w as f32, height, 0xFFFF_FFFF);
             }
         }
     }

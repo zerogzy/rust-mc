@@ -92,7 +92,7 @@ pub fn at_start(o: &mut Options) -> bool {
 pub struct Looks {
     pub baked: assets::bake::Baked,
     pub kinds: particles::Kinds,
-    pub crosshair: Option<assets::Rgba>,
+    pub crosshair: Option<crate::hud_options::Crosshair>,
     /// 动物的模型和贴图。只有换包时、动物照原版画时才有；启动时另外加载。
     pub mobs: Option<(crate::mobs::Herd, gfx::MobModels)>,
     pub forcefield: Option<assets::Rgba>,
@@ -131,7 +131,7 @@ impl Looks {
         let baked = assets::bake::bake_with(jar, &extra, &crate::fluid_play::sprites, assets::bake::Foliage { shell: look.shell, sway: look.sway })?;
         debug_assert!(extra[..21].iter().zip(crate::CRACK_LAYER..).all(|(n, i)| baked.extra.get(n).is_some_and(|e| e.0 == i)));
         let kinds = particles::Kinds::new(&crate::hooks::shared(), particles::resolve(&defs, &baked.extra));
-        Ok(Self { baked, kinds, crosshair: jar.texture("gui/sprites/hud/crosshair").ok(), forcefield: jar.texture("misc/forcefield").ok(), mobs: None })
+        Ok(Self { baked, kinds, crosshair: crate::hud_options::crosshair(jar), forcefield: jar.texture("misc/forcefield").ok(), mobs: None })
     }
 
     /// 换上各张表。启动时（`first`）先到的算数：已经有人拿后备外观做了东西的话，编号不能再变。

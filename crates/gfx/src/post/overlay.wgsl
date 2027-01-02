@@ -14,6 +14,12 @@ const CROSS_W: u32 = __CROSS_W__;
 const CROSS_H: u32 = __CROSS_H__;
 const CROSS: array<u32, __CROSS_N__> = array<u32, __CROSS_N__>(__CROSS_DATA__);
 
+fn invert_sprite(c: vec3<f32>, index: u32) -> vec3<f32> {
+    let w = CROSS[index];
+    let t = vec3<f32>(f32(w & 255u), f32((w >> 8u) & 255u), f32((w >> 16u) & 255u)) / 255.0;
+    return select(c, t * (1.0 - c) + c * (1.0 - t), (w >> 24u) != 0u);
+}
+
 fn to_srgb(c: vec3<f32>) -> vec3<f32> {
     let x = max(c, vec3(0.0));
     return select(1.055 * pow(x, vec3(1.0 / 2.4)) - 0.055, 12.92 * x, x <= vec3(0.0031308));
@@ -134,10 +140,20 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         let shift = vec2<f32>(vec2<i32>(i32(off >> 12u), i32(off & 4095u)) - 2048);
         let g = floor((vec2<f32>(id.xy) - shift) / s) - vec2(x0, y0);
         if g.x >= 0.0 && g.y >= 0.0 && g.x < f32(CROSS_W) && g.y < f32(CROSS_H) {
-            let w = CROSS[u32(g.y) * CROSS_W + u32(g.x)];
-            let t = vec4<f32>(f32(w & 255u), f32((w >> 8u) & 255u), f32((w >> 16u) & 255u), f32(w >> 24u)) / 255.0;
-            if t.a > 0.0 {
-                c = t.rgb * (1.0 - c) + c * (1.0 - t.rgb);
+            c = invert_sprite(c, u32(g.y) * CROSS_W + u32(g.x));
+        }
+        // Hud.extractCrosshair：准星图后接两张 16×4 的进度图和一张 16×16 满蓄力图。
+        let attack = u32(frame.water_fog.z);
+        let a = floor((vec2<f32>(id.xy) - shift) / s) - vec2(floor(gw / 2.0) - 8.0, floor(gh / 2.0) + 9.0);
+        if attack > 0u && a.x >= 0.0 && a.x < 16.0 && a.y >= 0.0 && a.y < 16.0 {
+            let base = CROSS_W * CROSS_H + u32(a.y) * 16u + u32(a.x);
+            if attack == 18u {
+                c = invert_sprite(c, base + 128u);
+            } else if a.y < 4.0 {
+                c = invert_sprite(c, base);
+                if u32(a.x) + 1u < attack {
+                    c = invert_sprite(c, base + 64u);
+                }
             }
         }
     }

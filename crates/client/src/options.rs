@@ -197,6 +197,7 @@ pub enum Opt {
     AutoJump,
     SprintWindow,
     BobView,
+    AttackIndicator,
     FovEffect,
     PanoramaSpeed,
     HideSplash,
@@ -294,6 +295,8 @@ pub struct Options {
     pub auto_jump: bool,
     pub sprint_window: i32,
     pub bob_view: bool,
+    /// AttackIndicatorStatus：关闭、准星、快捷栏。
+    pub attack_indicator: u8,
     pub fov_effect: f32,
     pub panorama_speed: f32,
     pub hide_splash: bool,
@@ -384,6 +387,7 @@ impl Default for Options {
             auto_jump: false,
             sprint_window: 7,
             bob_view: true,
+            attack_indicator: 1,
             fov_effect: 1.0,
             panorama_speed: 1.0,
             hide_splash: false,
@@ -691,6 +695,7 @@ impl Options {
                 self.clouds = all[step(self.clouds as usize, all.len())];
             }
             Opt::Particles => self.particles = step(self.particles.min(2) as usize, 3) as u8,
+            Opt::AttackIndicator => self.attack_indicator = step(self.attack_indicator as usize, 3) as u8,
             Opt::MainHand => self.main_hand = if self.main_hand == MainHand::Left { MainHand::Right } else { MainHand::Left },
             Opt::MusicFrequency => self.music_frequency = step(self.music_frequency.min(2) as usize, 3) as u8,
             Opt::ShaderPack => {
@@ -780,6 +785,7 @@ impl Options {
             Opt::SprintWindow if self.sprint_window == 0 => value("options.sprintWindow", tr("options.off")),
             Opt::SprintWindow => value("options.sprintWindow", self.sprint_window.to_string()),
             Opt::BobView => on("options.viewBobbing", self.bob_view),
+            Opt::AttackIndicator => value("options.attackIndicator", tr(["options.off", "options.attack.crosshair", "options.attack.hotbar"][(self.attack_indicator % 3) as usize])),
             Opt::BuiltinShaders => on("内置光影", self.builtin_shaders),
             Opt::FovEffect => percent_off("options.fovEffectScale", self.fov_effect),
             Opt::PanoramaSpeed => percent("options.accessibility.panorama_speed", self.panorama_speed),

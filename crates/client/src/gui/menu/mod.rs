@@ -2363,7 +2363,7 @@ mod tests {
         g.max_scale = 1; // 全部选项都看得见
         g.resize(1280, 720);
         for (page, want) in [
-            (Page::Video, vec![RenderDistance, SimulationDistance, SmoothLighting, Clouds, Particles, MipmapLevels, EntityDistance, Blur, CloudRange, WeatherRadius]),
+            (Page::Video, vec![RenderDistance, SimulationDistance, SmoothLighting, Clouds, Particles, MipmapLevels, EntityDistance, Blur, CloudRange, WeatherRadius, AttackIndicator]),
             (
                 Page::Access,
                 vec![

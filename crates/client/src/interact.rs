@@ -296,6 +296,10 @@ impl Interact {
     pub fn mob(&self) -> u32 {
         self.aimed_mob
     }
+    /// aim 已按交互距离、存活状态和方块遮挡筛过，物品展示框和拴绳结不是活体。
+    pub fn living_target(&self) -> bool {
+        self.tick_mob.is_some() || matches!(self.tick_thing, Some((Pointed::Player(_) | Pointed::Stand(_), _)))
+    }
     pub fn hit(&self) -> Option<&BlockHit> {
         self.tick_hit.as_ref()
     }
