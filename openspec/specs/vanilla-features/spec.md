@@ -8,7 +8,7 @@
 
 ### Requirement: 原版世界里有地表的地物
 
-预设 `minecraft:normal` 生成的每一列 SHALL 是：放地物之前的地形，加上自己和周围八个区块的改动清单（「边界上的树不长在邻居的树冠底下」去掉的除外）。区块的清单是在没装饰过的地形上照原版 26.3 `applyBiomeDecoration` 装饰它一遍改动的方块，只在地下的地物不做。方块按名字和全部属性对到引擎的方块（两边的默认值不一定一样：原版的珊瑚默认含水），`suspicious_sand` SHALL 对成 `sand`。
+预设 `minecraft:normal` 生成的每一列 SHALL 是：放地物之前的地形，加上自己和周围八个区块的改动清单（「边界上的树不长在邻居的树冠底下」去掉的除外）。区块的清单是在没装饰过的地形上照原版 26.3 `applyBiomeDecoration` 装饰它一遍改动的方块，只在地下的地物里只做深暗之域的 `sculk_patch_deep_dark`。方块按名字和全部属性对到引擎的方块（两边的默认值不一定一样：原版的珊瑚默认含水），`suspicious_sand` SHALL 对成 `sand`。
 
 `vanilla-terrain`「原版主世界的方块」「高度接得上」说的是放地物之前的地形；生成器设置写 `"features": false` 时 SHALL 得到它。
 

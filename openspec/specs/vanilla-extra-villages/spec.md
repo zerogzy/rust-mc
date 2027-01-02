@@ -13,7 +13,7 @@
 #### Scenario: 装和不装
 
 - **WHEN** 同一个种子，装和不装 `vanilla_extra` 各建一个生成器
-- **THEN** 装了的启用的结构集正好是 `minecraft:villages`，不装的没有结构数据
+- **THEN** 装了的启用的结构集正好是 `minecraft:villages`、`minecraft:abandoned_camp`、`minecraft:ancient_cities`、`minecraft:shipwrecks`、`minecraft:buried_treasures`，不装的没有结构数据
 
 #### Scenario: 五种都找得到
 
@@ -22,8 +22,8 @@
 
 #### Scenario: 和原版的区块一样
 
-- **WHEN** 生成从原版 26.3 导出过的那几个村庄区块
-- **THEN** 结构那一步写的方块和原版逐格相同，每个容器的 `LootTableSeed` 和原版相同
+- **WHEN** 用种子 12345 启用上述五个结构集，生成从原版 26.3 导出过的那几个村庄区块
+- **THEN** 村庄起点、各片和原版相同，结构那一步写的方块和原版逐格相同，每个容器的 `LootTableSeed` 和原版相同
 
 #### Scenario: 僵尸村庄
 

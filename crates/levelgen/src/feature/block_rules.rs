@@ -4,7 +4,7 @@
 // HangingMossBlock、Coral*Block、MangrovePropaguleBlock、*DripleafBlock、SporeBlossomBlock、*FireBlock、下界的几种植物）
 // 改动：按方块名分成几类规则；不排刻（scheduleTick）；没列出的方块总能放、不随邻居变（design.md D2，缺的记在 debt.md）。
 
-use structure::{BlockPos, Direction};
+use structure::{BlockPos, Direction, Rotation};
 
 use super::blocks::{B, State};
 use super::world::World;
@@ -56,6 +56,9 @@ pub(crate) enum Rule {
     SporeBlossom,
     Fire,
     SoulFire,
+    Stairs,
+    Fence,
+    Door,
 }
 
 impl Rule {
@@ -107,6 +110,9 @@ impl Rule {
             "spore_blossom" => Rule::SporeBlossom,
             "fire" => Rule::Fire,
             "soul_fire" => Rule::SoulFire,
+            _ if name.ends_with("_stairs") => Rule::Stairs,
+            _ if name.ends_with("_fence") => Rule::Fence,
+            _ if name.ends_with("_door") => Rule::Door,
             _ if name.ends_with("_sapling") && name != "bamboo_sapling" => Rule::Vegetation,
             _ => Self::coral(name),
         }
@@ -153,7 +159,8 @@ pub(crate) fn can_survive(world: &World, state: State, pos: BlockPos) -> bool {
     let tags = &world.data.tags;
     let below = || world.get(pos.relative(Direction::Down));
     match state.block().rule() {
-        Rule::None | Rule::Snowy | Rule::HugeMushroom | Rule::CoralBlock => true,
+        Rule::None | Rule::Snowy | Rule::HugeMushroom | Rule::CoralBlock | Rule::Stairs | Rule::Fence => true,
+        Rule::Door => if state.get("half") == Some("lower") { below().is_face_sturdy(Direction::Up) } else { below().is(state.block()) },
         Rule::Vegetation => tags.supports_vegetation.has(below()),
         Rule::DryVegetation => tags.supports_dry_vegetation.has(below()),
         Rule::Azalea => tags.supports_azalea.has(below()),
@@ -251,12 +258,61 @@ fn seagrass_ground(world: &World, ground: State) -> bool {
     ground.is_face_sturdy(Direction::Up) && !world.data.tags.cannot_support_seagrass.has(ground)
 }
 
+/// `StairBlock.getStairsShape`：先查外角，再查内角。同方向同半边的楼梯挡住拐角。
+fn stair_shape(world: &World, state: State, pos: BlockPos) -> &'static str {
+    let Some(facing) = state.direction("facing") else { return "straight" };
+    let stairs = |d| {
+        let s = world.get(pos.relative(d));
+        if s.block().rule() == Rule::Stairs && s.get("half") == state.get("half") { s.direction("facing") } else { None }
+    };
+    for (d, outer) in [(facing, true), (facing.opposite(), false)] {
+        let Some(turn) = stairs(d) else { continue };
+        if turn == facing || turn == facing.opposite() || stairs(if outer { turn.opposite() } else { turn }) == Some(facing) {
+            continue;
+        }
+        return match (outer, turn == facing.rotate(Rotation::Counterclockwise90)) {
+            (true, true) => "outer_left",
+            (true, false) => "outer_right",
+            (false, true) => "inner_left",
+            (false, false) => "inner_right",
+        };
+    }
+    "straight"
+}
+
+/// `FenceBlock.connectsTo`：同类栅栏、横向的栅栏门，或没有被排除的坚固面。
+fn fence_connects(world: &World, state: State, other: State, d: Direction) -> bool {
+    let tags = &world.data.tags;
+    let name = other.block().name();
+    let same = tags.fences.has(other) && tags.wooden_fences.has(state) == tags.wooden_fences.has(other);
+    let gate = name.ends_with("_fence_gate") && other.direction("facing").is_some_and(|f| f != d && f != d.opposite());
+    let excluded = name.ends_with("_leaves") || tags.shulker_boxes.has(other)
+        || matches!(name, "minecraft:barrier" | "minecraft:carved_pumpkin" | "minecraft:jack_o_lantern" | "minecraft:melon" | "minecraft:pumpkin");
+    same || gate || !excluded && other.is_face_sturdy(d.opposite())
+}
+
 /// `BlockState.updateShape`：`toward` 方向上的邻居现在是 `neighbor`，这一格该变成什么。
 pub(crate) fn update_shape(world: &mut World, state: State, pos: BlockPos, toward: Direction, neighbor: State) -> State {
     let rule = state.block().rule();
     let or_air = |ok: bool| if ok { state } else { State::AIR };
     match rule {
         Rule::None | Rule::SugarCane | Rule::Cactus => state,
+        Rule::Stairs if Direction::HORIZONTAL.contains(&toward) => state.with("shape", stair_shape(world, state, pos)),
+        Rule::Fence if Direction::HORIZONTAL.contains(&toward) => state.with_flag(toward.name(), fence_connects(world, state, neighbor, toward)),
+        Rule::Stairs | Rule::Fence => state,
+        // DoorBlock.updateShape：先更新的半扇门从另一半取得朝向、铰链和开关状态。
+        Rule::Door => {
+            let lower = state.get("half") == Some("lower");
+            if toward == growth(lower) {
+                if neighbor.block().rule() == Rule::Door && neighbor.get("half") != state.get("half") {
+                    neighbor.with("half", if lower { "lower" } else { "upper" })
+                } else {
+                    State::AIR
+                }
+            } else {
+                or_air(!lower || toward != Direction::Down || can_survive(world, state, pos))
+            }
+        }
         Rule::Vegetation
         | Rule::DryVegetation
         | Rule::Azalea

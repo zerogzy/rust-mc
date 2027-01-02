@@ -1886,8 +1886,9 @@ impl Mobs {
             self.fly(w, m);
             self.inside_without_walk(w, m);
         } else {
-            self.walk(w, m);
+            self.walk(w, m, false);
         }
+        self.step_on_magma(w, m);
         if !m.kind.wild() {
             self.class_ai_step(w, env, m);
         }
@@ -1952,10 +1953,9 @@ impl Mobs {
             (Cause::Lava, 4.0)
         } else {
             match r.block(id).name {
-                n @ ("fire" | "soul_fire") => {
+                "fire" => {
                     m.ignite(160);
-                    // `SoulFireBlock` 的伤害是 2
-                    (Cause::InFire, if n == "fire" { 1.0 } else { 2.0 })
+                    (Cause::InFire, 1.0)
                 }
                 "cactus" => (Cause::Cactus, 1.0),
                 _ => return,
@@ -2041,22 +2041,61 @@ impl Mobs {
         }
     }
 
+    /// 服务端每刻处理脚下的岩浆块，站着没走也要调 `stepOn`。
+    fn step_on_magma(&mut self, w: &Land<impl View>, m: &mut Mob) {
+        if !m.on_ground || !m.alive() || !crate::behavior::any() {
+            return;
+        }
+        let top = m.pos.y.round();
+        if (m.pos.y - top).abs() > 1.0e-6 {
+            return;
+        }
+        let y = top as i32 - 1;
+        let center = m.pos.with_y(y as f64).floor().as_ivec3();
+        let is_magma = |p: IVec3| reg().block(w.block(p.x, p.y, p.z)).name == "magma_block";
+        let p = if is_magma(center) {
+            center
+        } else {
+            let bbox = m.bbox();
+            let lo = (bbox.min + DVec3::splat(1.0e-6)).floor().as_ivec3();
+            let hi = (bbox.max - DVec3::splat(1.0e-6)).floor().as_ivec3();
+            if lo.x == hi.x && lo.z == hi.z {
+                return;
+            }
+            if !(lo.x..=hi.x).any(|x| (lo.z..=hi.z).any(|z| (x != center.x || z != center.z) && is_magma(IVec3::new(x, y, z)))) {
+                return;
+            }
+            // 身体跨过格子边缘时，和玩家一样找离脚中心最近的支撑。
+            let feet = Aabb { min: bbox.min - DVec3::Y * 1.0e-6, max: bbox.max.with_y(bbox.min.y) };
+            collide::collect(w, &feet, Ctx::default(), &mut self.boxes);
+            let cell = |b: &Aabb| ((b.min + b.max) * 0.5).floor().as_ivec3();
+            let dist = |p: IVec3| (p.as_dvec3() + 0.5).distance_squared(m.pos);
+            let Some(p) = self.boxes.iter().map(cell).min_by(|a, b| dist(*a).total_cmp(&dist(*b))) else { return };
+            p
+        };
+        let state = w.block(p.x, p.y, p.z);
+        // 其他模组的踩踏回调沿用原来的调用范围。
+        if reg().block(state).name == "magma_block" && let Some(b) = crate::behavior::of_state(state) {
+            b.step_on(&mut crate::entity_inside::MobInside { mobs: self, v: w.0, m, predicting: false }, state, p);
+        }
+    }
+
     /// 对身子碰着的、按方块登记过的每一格调回调（openspec 变更 bridge-hooks，design.md D9）。
     #[inline(never)]
-    fn inside_blocks(&mut self, w: &Land<impl View>, m: &mut Mob) {
+    fn inside_blocks(&mut self, w: &Land<impl View>, m: &mut Mob, predicting: bool) {
         let b = m.bbox();
-        crate::entity_inside::run_blocks(w, &b, &mut crate::entity_inside::MobInside { mobs: self, v: w.0, m });
+        crate::entity_inside::run_blocks(w, &b, &mut crate::entity_inside::MobInside { mobs: self, v: w.0, m, predicting });
     }
 
     /// 不走 [`Self::walk`] 的（没有 AI 的、飞的）：原版 `aiStep` 里 `applyEffectsFromBlocks` 不看有没有 AI。没有模组按方块登记时不看。
     fn inside_without_walk(&mut self, w: &Land<impl View>, m: &mut Mob) {
         if crate::entity_inside::by_block() {
-            self.inside_blocks(w, m);
+            self.inside_blocks(w, m, false);
         }
     }
 
     /// 移动一刻（LivingEntity.travel + Entity.move 的简化版）。站着没动的直接跳过。
-    fn walk(&mut self, w: &Land<impl View>, m: &mut Mob) {
+    fn walk(&mut self, w: &Land<impl View>, m: &mut Mob, predicting: bool) {
         let turn_of = self.tick + m.id as u64;
         let ride = m.ride.take();
         self.jostle(m, ride.is_some());
@@ -2064,7 +2103,7 @@ impl Mobs {
         if ride.is_none() && self.class_travel(w, m) {
             // 原版 `travel` 以后总要查身子碰着的方块
             if crate::entity_inside::by_block() {
-                self.inside_blocks(w, m);
+                self.inside_blocks(w, m, predicting);
             }
             return;
         }
@@ -2072,7 +2111,7 @@ impl Mobs {
         if still && turn_of % 8 != 0 {
             // 站着不动也每刻碰着身子里的方块；没有模组按方块登记时不看
             if crate::entity_inside::by_block() {
-                self.inside_blocks(w, m);
+                self.inside_blocks(w, m, predicting);
             }
             return;
         }
@@ -2247,9 +2286,9 @@ impl Mobs {
         }
         if near & world::blocks::flag::PASSABLE != 0 {
             let b = m.bbox();
-            crate::entity_inside::run(w, &b, &mut crate::entity_inside::MobInside { mobs: self, v: w.0, m });
+            crate::entity_inside::run(w, &b, &mut crate::entity_inside::MobInside { mobs: self, v: w.0, m, predicting });
         } else if near & world::blocks::flag::INSIDE != 0 {
-            self.inside_blocks(w, m);
+            self.inside_blocks(w, m, predicting);
         }
         if m.vel.x * m.vel.x + m.vel.z * m.vel.z < 9e-6 {
             (m.vel.x, m.vel.z) = (0.0, 0.0);
