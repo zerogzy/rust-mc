@@ -754,3 +754,80 @@ fn time_reports_a_missing_default_clock_but_allows_explicit_clock_and_gametime()
     // 游戏刻与刚设定的钟值不同，查询时无需默认钟。
     assert_eq!(rig.ok("execute in rmc_test:cave run time query gametime").results, [(true, 321)]);
 }
+
+#[test]
+fn rotate_writes_remote_angles_and_reads_remote_facing_anchor() {
+    let mut rig = Rig::with_columns(&[(0, 0)]);
+    rig.ok("execute in rmc_test:cave run summon pig 2.0 64 2.0 {Rotation:[0f,0f]}");
+    rig.ok("execute in rmc_test:cave run summon marker 6.0 64 2.0 {Tags:[\"cave_anchor\"]}");
+    rig.ok("summon marker 2.0 68 6.0 {Tags:[\"main_anchor\"]}");
+    let angles = |rig: &mut Rig| rig.in_level(cave(), |g, _| {
+        let [pig] = g.mobs.list.as_slice() else { panic!("洞穴应恰有一头猪") };
+        (pig.yaw, pig.pitch)
+    });
+    assert_eq!(angles(&mut rig), (0.0, 0.0));
+    assert_eq!(rig.ok("rotate @e[type=pig,limit=1] 90 10").results, [(true, 1)]);
+    assert_eq!(angles(&mut rig), (90.0, 10.0));
+    assert_eq!(rig.ok("rotate @e[type=pig,limit=1] facing entity @e[tag=cave_anchor,limit=1] feet").results, [(true, 1)]);
+    assert_eq!(angles(&mut rig), (-90.0, 0.0));
+    assert_eq!(rig.ok("rotate @e[type=pig,limit=1] facing entity @e[tag=main_anchor,limit=1] feet").results, [(true, 1)]);
+    assert_eq!(angles(&mut rig), (0.0, -45.0));
+    assert_eq!((rig.game.lv.dimension, rig.worlds.active), (overworld(), overworld()));
+}
+
+#[test]
+fn ride_mounts_remote_mobs_and_rejects_mixed_dimensions() {
+    let mut rig = Rig::with_columns(&[(0, 0)]);
+    rig.summon_cow(overworld(), DVec3::new(3.0, 64.0, 2.0));
+    rig.ok("execute in rmc_test:cave run summon chicken 2.0 64 2.0");
+    rig.ok("execute in rmc_test:cave run summon pig 6.0 64 2.0");
+    let [chicken, pig] = rig.in_level(cave(), |g, _| {
+        [Kind::Chicken, Kind::Pig].map(|kind| g.mobs.list.iter().find(|m| m.kind == kind).unwrap().id)
+    });
+    let rider = EntityId::Mob(chicken);
+
+    let out = rig.execute("ride @e[type=chicken,limit=1] mount @e[type=cow,limit=1]");
+    assert_eq!(out.error.as_ref().and_then(CommandError::key), Some("commands.ride.mount.failure.wrong_dimension"), "{out:?}");
+    assert_eq!(rig.game.cmd.engine.rides(rider), None);
+
+    assert_eq!(rig.ok("ride @e[type=chicken,limit=1] mount @e[type=pig,limit=1]").results, [(true, 1)]);
+    assert_eq!(rig.game.cmd.engine.rides(rider), Some(EntityId::Mob(pig)));
+    assert_eq!((rig.game.lv.dimension, rig.worlds.active), (overworld(), overworld()));
+    rig.in_level(cave(), |g, _| {
+        let rider = g.mobs.get(chicken).unwrap().pos;
+        let vehicle = g.mobs.get(pig).unwrap().pos;
+        assert_eq!(rider.with_y(vehicle.y), vehicle);
+        assert!(rider.y > vehicle.y);
+    });
+    assert_eq!(rig.ok("ride @e[type=chicken,limit=1] dismount").results, [(true, 1)]);
+    assert_eq!(rig.game.cmd.engine.rides(rider), None);
+}
+
+#[test]
+fn ride_tick_keeps_parked_display_and_marker_passengers_linked() {
+    let mut rig = Rig::with_columns(&[(0, 0)]);
+    let cow = rig.summon_cow(cave(), DVec3::new(8.0, 64.0, 2.0));
+    for line in [
+        "summon block_display 2.0 64 2.0",
+        "summon item_display 4.0 64 2.0",
+        "summon marker 6.0 64 2.0",
+        "ride @e[type=item_display,limit=1] mount @e[type=block_display,limit=1]",
+        "ride @e[type=marker,limit=1] mount @e[type=cow,limit=1]",
+    ] {
+        assert_eq!(rig.ok(&format!("execute in rmc_test:cave run {line}")).results, [(true, 1)]);
+    }
+    let [block, item, marker] = rig.in_level(cave(), |g, _| {
+        [ThingKind::BlockDisplay, ThingKind::ItemDisplay, ThingKind::Marker].map(|kind| {
+            EntityId::Thing(g.cmd.engine.things().iter().find(|t| t.kind == kind).unwrap().id)
+        })
+    });
+    let mounts = |rig: &Rig| [rig.game.cmd.engine.rides(item), rig.game.cmd.engine.rides(marker)];
+    let expected = [Some(block), Some(EntityId::Mob(cow))];
+    assert_eq!(mounts(&rig), expected);
+    assert!(rig.game.cmd.engine.things().is_empty());
+
+    assert!(rig.game.tick(&mut rig.worlds, &mut game::NoHost).ran);
+
+    assert_eq!(mounts(&rig), expected);
+    assert_eq!((rig.game.lv.dimension, rig.worlds.active), (overworld(), overworld()));
+}
