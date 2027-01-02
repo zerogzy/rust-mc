@@ -6,7 +6,7 @@
 
 ## What Changes
 
-- 迁入 mods/waddles/tests/integration，原场景和断言原样保留，更新本地半套登记。
+- 迁入 mods/waddles/tests/audio 下的独立测试目标，原场景和断言原样保留，更新本地半套登记。
 - Horizon 833aa39ae 无本项目 Waddles 的测试和 CI 接口可移植，不修改原版行为。
 
 ## Capabilities

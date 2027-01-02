@@ -1,3 +1,4 @@
+//! 单独成一个程序：隔离音频依赖，避免 game 经 Waddles 开发依赖到达 audio 与 cpal。
 //! 场景测试：waddles 的「叫声」里的"四个声音都解得出来"（openspec 变更 mod-entities，specs/waddles/spec.md）。
 //! 要读本机 `run/mods/` 里的 Waddles jar（只读），jar 不在时测试失败。
 //!

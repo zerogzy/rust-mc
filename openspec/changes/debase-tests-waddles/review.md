@@ -15,3 +15,7 @@ waddles / 叫声 / 四个声音都解得出来 在 mods/waddles/tests/integratio
 首轮 CI 53252595687 的 no_graphics::依赖里没有图形声音窗口 在 f5ca746fe 发现 game 可达 audio 和 cpal。首轮审查漏查开发依赖的传递闭包，本机 209 项和 release 通过不足以放行。规划同意隔离依赖，原检查已覆盖此回归。
 
 改为独立测试包，原 Waddles 集成测试仍有三项。原声音场景除了注释和祖先目录层数 2 改为 3，逐行字节一致。保持原 no_graphics 不变，单项测试 1+3+1 全过。
+
+## 第二轮 f395b0527..455a3874e
+
+依赖隔离通过，game 依赖闭包没有七个禁用包。采纳测试布局问题，独立声音目标不能放在合并程序的 integration 目录，那里每个模块都要在 main.rs 声明。07e18ffb0 原样移至 mods/waddles/tests/audio/jar_waddles_sounds.rs，保留所有布局检查，补独立编译原因。旧版同 ID jar 风险见第一轮。
