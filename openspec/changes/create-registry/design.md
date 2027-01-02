@@ -18,4 +18,6 @@
 
 ## Risks / Trade-offs
 
+本机 facts.json 的 699 条物品 components 全是 DataResult 接口不匹配的报错，部分创造栏 patch 也报同样的错。只取可验证的标识、关联和页内次序作对照。堆叠、耐久、稀有度、食物等按 AllItems、AllBlocks 的 properties 和各物品构造器逐项验，特殊展示栈另对 AllCreativeModeTabs。方块 sound 字段是同声音的代表方块，experience_block 还只有问号，须回查原件的声音定义。
+
 注册表在第一次访问时冻结，空目录和带包测试隔离进程。显卡上传容量只在实机验证。资源缺失、版本不合、重复包沿用现有诊断，不能按匹配通过。遇到 26.3 表达不了的属性先报对应开发线。禁用时不分配专用表，不在走刻或绘制时打开压缩包。
