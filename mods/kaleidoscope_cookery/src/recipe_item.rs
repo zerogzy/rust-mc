@@ -20,12 +20,15 @@ pub struct Record {
 }
 
 pub fn record(s: &Stack) -> Option<Record> {
-    note(s, KEY)
+    let Some(stockpot) = note::<bool>(s, KEY) else { return note(s, KEY) };
+    let mut items = s.contents().iter().flatten().cloned();
+    Some(Record { stockpot, output: SavedStacks(vec![items.next()?]), input: SavedStacks(items.collect()) })
 }
 
 /// 记好一道菜的菜谱。
 pub fn written(s: Stack, stockpot: bool, output: Stack, input: Vec<Stack>) -> Stack {
-    with_note(s, KEY, Some(&Record { stockpot, output: SavedStacks(vec![output]), input: SavedStacks(input) }))
+    // 第一格是成品，接着是原料；只把锅的种类记在自定义数据里。
+    with_note(s, KEY, Some(&stockpot)).with_contents(std::iter::once(output).chain(input).map(Some).collect())
 }
 
 /// `RecipeItem.useOn` 对着炒锅、汤锅；不是锅返回 Pass（照常贴上去）。

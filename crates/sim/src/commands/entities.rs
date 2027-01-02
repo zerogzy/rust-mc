@@ -11,7 +11,7 @@ use std::collections::HashSet;
 use world::BlockId;
 
 /// 一个掉落物（`ItemEntity`）在命令眼里的样子。宿主负责和真的掉落物互相换。
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ItemView {
     pub id: u32,
     pub pos: DVec3,

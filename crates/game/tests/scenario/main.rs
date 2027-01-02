@@ -5,6 +5,7 @@
 mod test_layout;
 
 mod advancement_triggers;
+mod experience_orbs;
 mod cauldrons;
 mod extra_slots;
 mod combat_numbers;
@@ -20,6 +21,7 @@ mod game_mods;
 mod game_tick;
 mod global_state;
 mod item_cooldowns;
+mod item_data;
 mod level_commands;
 mod level_set;
 mod levels;

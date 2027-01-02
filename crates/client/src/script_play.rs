@@ -1,7 +1,9 @@
 //! 照脚本走的试玩，`--ui-test script:<脚本.json>`：设置、命令、按键、拍照都写在文件里，换一种看法不用重新编译。
 //!
-//! 没写 `connect` 时开一个平地世界，服务端在自己的线程上（玩家默认的走法，同 `beside:*`）；写了就从标题画面连过去，
+//! 没写 `connect` 时开一个平地世界；写了就从标题画面连过去，
 //! 可以开两个客户端互相看。世界在临时目录（`rmc-test-` 开头），做完就删，不读也不写用户的设置。
+//! `connect: "item-data"` 启动本机临时专用服务器。两份物品脚本按 `--size 1280x720 --mods vanilla_extra,sophisticatedbackpacks` 写；
+//! 单人由 `beside_play::prepare` 启动服务端线程。
 //!
 //! ```json
 //! { "options": {"mainHand": "left"}, "connect": "127.0.0.1:25565",
@@ -12,11 +14,16 @@
 //! 脚本写错、哪一步做不了时以退出码 1 退出。
 
 use crate::gui::menu::{Menu, Page};
+use crate::multiplayer_play::Host;
 use crate::options::{Act, Opt, Options};
 use crate::{App, Args, Quit};
 use serde::Deserialize;
+use sim::alchemy::{Potion, PotionContents};
+use sim::item::{Burst, Firework, Name, Slot, Stack};
+use sim::player::GameMode;
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
+use vanilla_extra::banner::{Layer, set_layers};
 
 /// 最多等多久进到世界里。
 const LIMIT: Duration = Duration::from_secs(90);
@@ -26,7 +33,7 @@ const LIMIT: Duration = Duration::from_secs(90);
 struct Script {
     #[serde(default)]
     options: serde_json::Map<String, serde_json::Value>,
-    /// 连哪个服务器（`主机:端口`）。
+    /// 连哪个服务器（`主机:端口` 或本机临时服 `item-data`）。
     connect: Option<String>,
     steps: VecDeque<Step>,
 }
@@ -36,6 +43,12 @@ struct Script {
 enum Step {
     /// 在聊天栏里说一句，`/` 开头是命令。
     Say(String),
+    /// 在本机临时专用服务器的控制台执行一条命令。
+    Console(String),
+    /// 在服务端放好物品。
+    ItemData,
+    /// 等客户端收到物品，逐格核对后才继续。
+    CheckItemData,
     /// 等多少毫秒。
     Wait(u64),
     Shot,
@@ -72,6 +85,8 @@ pub(crate) struct ScriptPlay {
     shots: u32,
     asked: bool,
     saving: Vec<std::thread::JoinHandle<Result<(), String>>>,
+    host: Option<Host>,
+    item_data: Option<([Slot; 6], Instant)>,
     pub(crate) errors: u32,
 }
 
@@ -114,7 +129,38 @@ pub(crate) fn load(a: &Args, o: &mut Options) -> Option<ScriptPlay> {
     });
     *o = options.clone();
     let now = Instant::now();
-    Some(ScriptPlay { script, options, next: now, began: now, film: (0, Duration::ZERO), shots: 0, asked: false, saving: Vec::new(), errors: 0 })
+    Some(ScriptPlay { script, options, next: now, began: now, film: (0, Duration::ZERO), shots: 0, asked: false, saving: Vec::new(), host: None, item_data: None, errors: 0 })
+}
+
+/// 两条试玩路径共用的六格快捷栏，按脚本检查的顺序摆放。
+fn sample_stacks() -> Result<[Slot; 6], String> {
+    let stack = |name, count| Stack::named(name, count).ok_or_else(|| format!("没有物品 {name}（背包需要 --mods sophisticatedbackpacks）"));
+    let sharpness = sim::components::try_load(r#"{"minecraft:enchantments":{"minecraft:sharpness":2}}"#, usize::MAX).ok_or("读不出锋利 II")?;
+    let sword = stack("diamond_sword", 1)?.with_title(Name::new("斩铁")).with_comps(sharpness);
+    let mut potion = stack("potion", 1)?;
+    PotionContents {
+        potion: Some(Potion::parse("minecraft:swiftness").ok_or("没有迅捷药水")?),
+        custom_color: Some(255),
+        custom_effects: Vec::new(),
+        custom_name: None,
+    }.put(&mut potion);
+    let shulker = stack("shulker_box", 1)?.with_contents(vec![
+        Some(stack("stone", 64)?), Some(stack("diamond", 3)?), Some(stack("egg", 16)?),
+    ]);
+    let backpack = stack("sophisticatedbackpacks:backpack", 1)?;
+    let mut banner = stack("white_banner", 1)?;
+    set_layers(&mut banner, &[Layer::new("circle", "red").ok_or("没有红色圆形旗帜图案")?]);
+    let rocket = stack("firework_rocket", 64)?.with_firework(&Firework {
+        flight: 1,
+        bursts: vec![Burst { shape: 1, colors: vec![0xB3312C, 0xEB8844], fade: vec![0x6689D3], trail: true, twinkle: true }],
+    });
+    Ok([sword, potion, shulker, backpack, banner, rocket].map(Some))
+}
+
+fn install_item_data(g: &mut ::game::Game, items: [Slot; 6]) {
+    g.set_personal_game_type(GameMode::Survival);
+    g.inv.items[..items.len()].clone_from_slice(&items);
+    g.inv.selected = 0;
 }
 
 /// 从标题画面开始的。
@@ -162,6 +208,14 @@ impl App {
 
     fn script_step(&mut self, el: &Quit, p: &mut ScriptPlay) -> Result<(), String> {
         if let Some(at) = p.script.connect.take_if(|_| self.menu.is_some()) {
+            let at = if at == "item-data" {
+                let host = Host::start("item-data")?;
+                let address = host.address.strip_prefix("quic://").ok_or("服务器没有 QUIC 地址")?.to_owned();
+                p.host = Some(host);
+                address
+            } else {
+                at
+            };
             let (host, port) = at.rsplit_once(':').and_then(|(h, n)| Some((h, n.parse().ok()?))).ok_or_else(|| format!("{at} 不是 主机:端口"))?;
             let Some(g) = self.gui.as_mut() else { return Err("界面还没好".into()) };
             Menu::transfer(g, &self.options, host, port);
@@ -180,6 +234,41 @@ impl App {
         match p.script.steps.pop_front() {
             None => self.script_end(p),
             Some(Step::Say(line)) => self.say_line(&line),
+            Some(Step::Console(line)) => {
+                p.host.as_ref().ok_or("没有本机临时专用服务器")?.console.send(line).map_err(|_| "服务器停了")?;
+            }
+            Some(Step::ItemData) => {
+                let expected = sample_stacks()?;
+                let items = expected.clone();
+                if let Some(host) = &p.host {
+                    host.jobs.send(Box::new(move |g| {
+                        // 本机临时服只有这次试玩的玩家。
+                        if let [id] = g.ids().as_slice() {
+                            let _ = g.as_player(*id, |g| install_item_data(g, items));
+                        }
+                    })).map_err(|_| "服务器停了")?;
+                } else {
+                    let beside = self.camera.local.beside.as_ref().ok_or("单人物品数据试玩需要 --server-thread")?;
+                    beside.post(move |g, _| install_item_data(g, items));
+                }
+                p.item_data = Some((expected, Instant::now() + Duration::from_secs(5)));
+            }
+            Some(Step::CheckItemData) => {
+                let (expected, deadline) = p.item_data.as_ref().ok_or("还没有布置物品")?;
+                let game = &self.camera.game;
+                let got = &game.inv.items[..expected.len()];
+                if got == expected.as_slice() && game.player.mode == GameMode::Survival {
+                    p.item_data = None;
+                } else if now >= *deadline {
+                    if let Some(i) = got.iter().zip(expected).position(|(got, want)| got != want) {
+                        return Err(format!("快捷栏第 {} 格收到 {:?}，应为 {:?}", i + 1, got[i], expected[i]));
+                    }
+                    return Err(format!("应收到生存模式，实为 {:?}", game.player.mode));
+                } else {
+                    p.script.steps.push_front(Step::CheckItemData);
+                    p.next = now + Duration::from_millis(50);
+                }
+            }
             Some(Step::Wait(ms)) => p.next = now + Duration::from_millis(ms),
             Some(Step::Shot) => return self.script_ask(p),
             Some(Step::Film(n, ms)) => p.film = (n, Duration::from_millis(ms)),

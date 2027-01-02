@@ -226,7 +226,7 @@ fn 变回来() {
     let (sword, helmet) = (st("iron_sword", 1), st("minecraft:iron_helmet", 1));
     let m = t.g.mobs.get_mut(id).expect("还在");
     m.set_item_slot(EquipmentSlot::MainHand, Some(sword));
-    m.set_item_slot(EquipmentSlot::Head, Some(helmet));
+    m.set_item_slot(EquipmentSlot::Head, Some(helmet.clone()));
     m.set_drop_chance(EquipmentSlot::Head, 2.0);
     feed(&mut t, id);
     set_conversion_time(&mut t, id, 3);

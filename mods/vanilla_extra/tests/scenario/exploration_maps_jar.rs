@@ -71,7 +71,7 @@ fn process_for(g: &mut CommandGame, destination: &str, more: &str) -> Stack {
     let line = format!(r#"item modify entity @s weapon {{type:"minecraft:exploration_map",destination:"{destination}"{more}}}"#);
     let o = g.run(&line);
     assert!(o.error.is_none(), "{line} 报错：{:?}", o.error);
-    g.host.items[0].expect("手里还有东西")
+    g.host.items[0].clone().expect("手里还有东西")
 }
 
 /// 同 [`process_for`]，找平原村庄。不看图的测试带 [`SMALL`]。
@@ -239,7 +239,7 @@ pub(crate) fn roll(g: &mut CommandGame, table: &str) -> Vec<Stack> {
     let line = format!("loot give @s loot {table}");
     let o = g.run(&line);
     assert!(o.error.is_none(), "{line} 报错：{:?}", o.error);
-    g.host.items.iter().flatten().copied().collect()
+    g.host.items.iter().flatten().cloned().collect()
 }
 
 // vanilla-extra-maps / 探险地图指向结构 / 找不到就没有
@@ -272,9 +272,9 @@ fn shipwreck_chest_without_treasure() {
     }
     g.reload();
     let got = roll(&mut g, "t:found");
-    let [s] = got[..] else { panic!("应正好一张地图：{got:?}") };
+    let [s] = &got[..] else { panic!("应正好一张地图：{got:?}") };
     assert_eq!(s.name(), ITEM);
-    assert_mark(&s, "red_x", expected(0, 0, &[]).pos());
+    assert_mark(s, "red_x", expected(0, 0, &[]).pos());
     assert_eq!(roll(&mut g, "t:missing"), []);
 }
 

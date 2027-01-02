@@ -761,7 +761,7 @@ fn crate_seals() {
     assert_eq!(click_with(&mut s, p, &mut held, false), sim::uses::Did::Done, "封了还能打开");
     let drops = s.edit(|e| e.drops(p, c, None));
     assert_eq!(drops.len(), 1);
-    assert_ne!(drops[0].tag, 0, "东西没跟着箱子走");
+    assert_eq!(drops[0].contents()[3], Stack::named("iron_ingot", 5), "东西没跟着箱子走");
     s.edit(|e| {
         e.set(p, AIR);
         e.set(p, c);
@@ -789,7 +789,7 @@ fn shelf_takes_crates_and_hoppers() {
     });
     s.tick(60);
     let c = s.lv.entities[&m].items.iter().flatten().next().cloned().unwrap();
-    let inside = sim::tech::crates::contents(&s.lv.packs, &c);
+    let inside = c.contents_sized(27);
     assert_eq!(inside[0].clone().map(|x| (x.name(), x.count)), Some(("coal", 3)), "{inside:?}");
     let mut hand = None;
     click_with(&mut s, top, &mut hand, true);

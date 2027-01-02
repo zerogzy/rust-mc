@@ -416,7 +416,7 @@ fn wear_is_saved_before_the_next_tick() {
         let batter = |g: &mut Game| {
             // 只剩 1 点耐久，挨一下就坏
             g.inv.armor[3] = Some(Stack { damage: 164, ..Stack::named("iron_helmet", 1).unwrap() });
-            g.player.vitals.worn.update([None, None, None, None, None, g.inv.armor[3]], &Default::default());
+            g.player.vitals.worn.update([None, None, None, None, None, g.inv.armor[3].clone()], &Default::default());
             // 不走刻：上一下的无敌时间还在
             g.player.vitals.cooldown = 0;
             assert!(g.player.hurt_by(&|_: IVec3| world::AIR, Hit::new(Cause::Mob(Kind::Wolf), 4.0)).hit, "前提：打着了");
@@ -694,7 +694,7 @@ fn 刚放下蜂巢就存盘() {
     let bee = |health: &str| format!(r#"{{"entity_data":{{"id":"minecraft:bee","Health":{health}}},"ticks_in_hive":0,"min_ticks_in_hive":600}}"#);
     let bees = [bee("10.0"), bee("1e300")].join(",");
     let comps = sim::components::try_load(&format!(r#"{{"minecraft:bees":[{bees}]}}"#), usize::MAX).expect("读得懂");
-    let nest = Stack { comps, ..Stack::named("bee_nest", 1).expect("物品表里应有蜂巢") };
+    let nest = Stack::named("bee_nest", 1).expect("物品表里应有蜂巢").with_comps(comps);
     let o = r.opened();
     let world = crate::WorldEdit(&mut o.streamer, &o.lod);
     let sight = ::game::access::Sight(&world);

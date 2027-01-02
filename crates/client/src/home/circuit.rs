@@ -103,7 +103,7 @@ impl Circuit {
                     self.ins[k] = r as usize;
                 }
                 self.out = i.out as usize;
-                let t = e.map_or_else(Default::default, |s| s.title.clone());
+                let t = e.map_or_else(Default::default, |s| s.title().clone());
                 if !t.is_empty() && t != self.edit_title {
                     self.name = Edit::new(t.as_str(), 50);
                 }

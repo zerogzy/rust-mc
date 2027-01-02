@@ -190,7 +190,7 @@ pub fn rel_of(facing: usize, side: usize) -> usize {
 }
 
 /// 一种传输的面配置（ConfigInfo）：六个相对面各是什么、开没开自动输出。
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Cfg {
     pub sides: [u8; 6],
     #[serde(default)]

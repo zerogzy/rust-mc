@@ -56,7 +56,7 @@ fn game(mode: GameMode, pot: BlockId) -> (Game, Flat) {
     g.player.flying = false;
     g.player.on_ground = true;
     g.spawned = true;
-    (g.inv.items, g.inv.armor, g.inv.offhand) = ([None; 36], [None; 4], None);
+    (g.inv.items, g.inv.armor, g.inv.offhand) = ([const { None }; 36], [const { None }; 4], None);
     let mut w = Flat::default();
     w.apply(&[(POT.to_array(), pot)]);
     (g, w)
@@ -70,7 +70,7 @@ fn pot(w: &Flat) -> (&'static str, Option<&'static str>) {
 
 /// 物品栏里的：(第几格, 名字, 几个)。
 fn items(g: &Game) -> Vec<(usize, &'static str, u8)> {
-    g.inv.items.iter().enumerate().filter_map(|(i, s)| s.map(|s| (i, s.name(), s.count))).collect()
+    g.inv.items.iter().enumerate().filter_map(|(i, s)| s.as_ref().map(|s| (i, s.name(), s.count))).collect()
 }
 
 // CauldronInteractions.shulkerBoxInteraction：不出声；洗出来的只有一个；创造模式手里的不少，洗好的照样放进物品栏
@@ -81,7 +81,7 @@ fn 洗潜影盒() {
         let (mut g, mut w) = game(mode, filled("water_cauldron", 3));
         // 带着名字：换了颜色别的都留着（`transmuteCopy`）
         let title = sim::item::Name::new("染色潜影盒");
-        let dyed = Stack { title: title.clone(), count, ..Stack::named("red_shulker_box", 1).unwrap() };
+        let dyed = Stack::named("red_shulker_box", count).unwrap().with_title(title.clone());
         g.inv.items[0] = Some(dyed);
         let hit = BlockHit { pos: POT, normal: IVec3::NEG_X, point: POT.as_dvec3() + DVec3::new(0.0, 0.5, 0.5), inside: false };
         g.act(Action::UseItemOn { hit }, &mut w);
@@ -89,7 +89,7 @@ fn 洗潜影盒() {
         let sounds: Vec<_> = g.lv.events.iter().filter_map(|e| if let Lv::Sound { name, .. } = e { Some(name.to_string()) } else { None }).collect();
         assert!(sounds.is_empty(), "洗的时候不出声：{sounds:?}");
         let clean = g.inv.items.iter().flatten().find(|s| s.name() == "shulker_box").expect("洗好的在物品栏里");
-        assert_eq!(clean.title, title, "名字还在");
+        assert_eq!(clean.title(), &title, "名字还在");
         items(&g)
     };
     assert_eq!(wash(GameMode::Survival, 1), [(0, "shulker_box", 1)]);

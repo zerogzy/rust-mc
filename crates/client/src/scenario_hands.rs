@@ -135,7 +135,7 @@ fn dip(was: Stack, slot: usize, now: Stack) -> [f32; 2] {
 #[test]
 fn same_item_with_other_contents_dips() {
     let pick = Stack::named("iron_pickaxe", 1).expect("有铁镐");
-    let named = Stack { title: sim::item::Name::new("老伙计"), ..pick.clone() };
+    let named = pick.clone().with_title(sim::item::Name::new("老伙计"));
     for slot in [0, 1] {
         assert!(dip(pick.clone(), slot, named.clone())[0] < 0.7, "第 {slot} 格：起了名的");
         assert_eq!(dip(pick.clone(), slot, Stack { damage: 7, ..pick.clone() }), [1.0; 2], "第 {slot} 格：只差耐久");
@@ -161,7 +161,7 @@ fn offhand_dips_for_other_contents_too() {
             both(&first(&h, &p))[1].distance(rest)
         };
         let s = stone().unwrap();
-        assert!(after(Stack { title: sim::item::Name::new("老伙计"), ..s.clone() }) > 0.05);
+        assert!(after(s.clone().with_title(sim::item::Name::new("老伙计"))) > 0.05);
         assert!(after(s) < 1e-5);
     });
 }

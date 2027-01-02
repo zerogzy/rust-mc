@@ -334,21 +334,21 @@ fn explorer_maps_copy_and_lock_but_do_not_zoom() {
     let mark = sim::commands::snbt::parse(r#"{"+":{type:"minecraft:village_plains",x:20d,z:-10d,rotation:180f}}"#).expect("写法是对的");
     sim::components::apply(&mut one, &[("minecraft:map_decorations".to_string(), Some(mark))].into());
 
-    t.load(one, stack("paper", 1));
+    t.load(one.clone(), stack("paper", 1));
     assert_eq!(t.slot(RESULT), None, "加纸没有结果");
     t.click(RESULT, 0, Pickup);
-    assert_eq!((t.g.inv.carried, t.slot(MAP), t.g.lv.maps.len()), (None, Some(one), 1), "什么也拿不到，原料还在");
+    assert_eq!((t.g.inv.carried.as_ref(), t.slot(MAP).as_ref(), t.g.lv.maps.len()), (None, Some(&one), 1), "什么也拿不到，原料还在");
     t.g.inv.craft = Default::default();
     t.load(map(id, 1), stack("paper", 1));
     assert!(t.slot(RESULT).is_some(), "对照：同一张图的已填地图能放大");
 
     t.g.inv.craft = Default::default();
-    t.load(one, stack("map", 1));
+    t.load(one.clone(), stack("map", 1));
     t.click(RESULT, 0, Pickup);
-    assert_eq!(t.g.inv.carried.take(), Some(Stack { count: 2, ..one }), "加空地图：两张同编号的，标记也在");
+    assert_eq!(t.g.inv.carried.take(), Some(Stack { count: 2, ..one.clone() }), "加空地图：两张同编号的，标记也在");
     assert_eq!(t.g.lv.maps.len(), 1, "复制的还是那一张图");
 
-    t.load(one, stack("glass_pane", 1));
+    t.load(one.clone(), stack("glass_pane", 1));
     t.click(RESULT, 0, Pickup);
     assert_eq!(t.g.inv.carried.take(), Some(Stack { tag: id + 1, ..one }), "加玻璃板：同一种物品，新编号");
     let (was, new) = (t.drawn(id), t.drawn(id + 1));
@@ -362,8 +362,8 @@ fn explorer_maps_copy_and_lock_but_do_not_zoom() {
 fn explorer_maps_shift_into_the_map_slot() {
     let mut t = Table::new();
     let one = Stack { tag: t.draw(0), ..stack("plains_village_map", 1) };
-    t.g.inv.items[9] = Some(one);
-    assert_eq!(t.slot(BACKPACK), Some(one), "前提：在背包第一格");
+    t.g.inv.items[9] = Some(one.clone());
+    assert_eq!(t.slot(BACKPACK).as_ref(), Some(&one), "前提：在背包第一格");
     t.click(BACKPACK, 0, QuickMove);
     assert_eq!((t.slot(MAP), t.slot(BACKPACK)), (Some(one), None));
 }

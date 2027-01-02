@@ -244,10 +244,10 @@ fn 用小麦换绿宝石() {
     t.g.inv.items[9] = some("wheat", 30);
     open(&mut t, id);
     choose(&mut t, 1);
-    assert_eq!((t.g.inv.craft[0], bag(&t, "wheat")), (some("wheat", 30), 0), "小麦搬进了要付的格子");
+    assert_eq!((t.g.inv.craft[0].clone(), bag(&t, "wheat")), (some("wheat", 30), 0), "小麦搬进了要付的格子");
     assert_eq!(t.g.menu.result, some("emerald", 1), "结果格");
     press(&mut t, SlotRef::Result, ContainerInput::Pickup);
-    assert_eq!((t.g.inv.carried, t.g.inv.craft[0]), (some("emerald", 1), some("wheat", 10)), "拿到 1 个绿宝石，扣掉 20 个小麦");
+    assert_eq!((t.g.inv.carried.clone(), t.g.inv.craft[0].clone()), (some("emerald", 1), some("wheat", 10)), "拿到 1 个绿宝石，扣掉 20 个小麦");
     assert_eq!((offer(&t, id, 0).uses, offer(&t, id, 1).uses, t.v(id).xp), (0, 1, 4), "这一笔用过 1 次，多 2 点经验");
     close(&mut t.g, &mut t.w);
     assert_eq!((bag(&t, "wheat"), bag(&t, "emerald")), (10, 1), "少 20 个小麦、多 1 个绿宝石");
@@ -263,7 +263,7 @@ fn 一次换光() {
     // 自己拿起来放进去，不选哪一笔
     press(&mut t, SlotRef::Inv(9), ContainerInput::Pickup);
     press(&mut t, SlotRef::Craft(0), ContainerInput::Pickup);
-    assert_eq!((t.g.inv.craft[0], t.g.inv.carried), (some("wheat", 64), None), "前提：格子里有 64 个");
+    assert_eq!((t.g.inv.craft[0].clone(), t.g.inv.carried.clone()), (some("wheat", 64), None), "前提：格子里有 64 个");
     press(&mut t, SlotRef::Result, ContainerInput::QuickMove);
     assert_eq!((offer(&t, id, 0).uses, bag(&t, "emerald")), (3, 3), "换 3 次");
     assert_eq!(t.g.inv.craft[0], some("wheat", 4), "剩 4 个在格子里");
@@ -283,9 +283,9 @@ fn 卖光() {
     assert_eq!(t.g.menu.result, some("emerald", 1), "前提：还能换最后一次");
     press(&mut t, SlotRef::Result, ContainerInput::QuickMove);
     assert_eq!((offer(&t, id, 0).uses, bag(&t, "emerald")), (16, 1), "只换了最后一次");
-    assert_eq!((t.g.inv.craft[0], t.g.menu.result), (some("wheat", 44), None), "小麦还够，结果格是空的");
+    assert_eq!((t.g.inv.craft[0].clone(), t.g.menu.result.clone()), (some("wheat", 44), None), "小麦还够，结果格是空的");
     choose(&mut t, 0);
-    assert_eq!((t.g.inv.craft[0], t.g.menu.result), (some("wheat", 44), None), "再选一次也一样");
+    assert_eq!((t.g.inv.craft[0].clone(), t.g.menu.result.clone()), (some("wheat", 44), None), "再选一次也一样");
     tick(&mut t);
     assert!(seen(&t.g).offers.0[0].is_out_of_stock(), "界面知道卖光了");
 }
@@ -321,9 +321,9 @@ fn 东西还回来() {
     t.g.inv.items[9] = some("wheat", 30);
     open(&mut t, id);
     choose(&mut t, 0);
-    assert_eq!((t.g.inv.craft[0], bag(&t, "wheat")), (some("wheat", 30), 0), "前提：小麦在要付的格子里");
+    assert_eq!((t.g.inv.craft[0].clone(), bag(&t, "wheat")), (some("wheat", 30), 0), "前提：小麦在要付的格子里");
     close(&mut t.g, &mut t.w);
-    assert_eq!((t.g.inv.craft[0], bag(&t, "wheat")), (None, 30), "回到物品栏");
+    assert_eq!((t.g.inv.craft[0].clone(), bag(&t, "wheat")), (None, 30), "回到物品栏");
     assert!(t.g.drops.list.is_empty(), "没掉在地上");
     assert_eq!((t.v(id).trading, offer(&t, id, 0).uses), (None, 0), "没做成交易");
 }
@@ -375,11 +375,11 @@ fn 放不下() {
     choose(&mut t, 0);
     assert_eq!(t.g.inv.craft[0], some("emerald", 5), "前提：绿宝石在要付的格子里");
     // 只剩一格放得下 2 个面包，别的都满了
-    t.g.inv.items = [some("stone", 64); 36];
+    t.g.inv.items.fill(some("stone", 64));
     t.g.inv.items[20] = some("bread", 62);
     press(&mut t, SlotRef::Result, ContainerInput::QuickMove);
     assert_eq!(bag(&t, "bread"), 64, "得到 2 个");
-    assert_eq!((offer(&t, id, 0).uses, t.g.inv.craft[0]), (1, some("emerald", 4)), "用过 1 次");
+    assert_eq!((offer(&t, id, 0).uses, t.g.inv.craft[0].clone()), (1, some("emerald", 4)), "用过 1 次");
     assert_eq!(t.g.inv.carried, None);
     tick(&mut t);
     assert!(t.g.drops.list.is_empty(), "另外 4 个没了，不掉在地上");
@@ -397,7 +397,7 @@ fn 答应和摇头() {
     choose(&mut t, 0);
     assert_eq!(ticks(&mut t, 25), ["yes"], "付得起：答应一声");
     // 格子里放着小麦，选要绿宝石的
-    assert_eq!((t.g.inv.craft[0], bag(&t, "emerald")), (some("wheat", 40), 0), "前提：付不起第二笔");
+    assert_eq!((t.g.inv.craft[0].clone(), bag(&t, "emerald")), (some("wheat", 40), 0), "前提：付不起第二笔");
     choose(&mut t, 1);
     assert_eq!(ticks(&mut t, 25), ["no"], "付不起：不行的一声");
 
@@ -408,7 +408,7 @@ fn 答应和摇头() {
     let mut heard = ticks(&mut t, 5);
     // 一秒里把剩下的 20 个又放一遍
     choose(&mut t, 0);
-    assert_eq!((t.g.inv.craft[0], t.g.menu.result), (some("wheat", 20), some("emerald", 1)), "前提：又算了一次结果");
+    assert_eq!((t.g.inv.craft[0].clone(), t.g.menu.result.clone()), (some("wheat", 20), some("emerald", 1)), "前提：又算了一次结果");
     heard.extend(ticks(&mut t, 25));
     assert_eq!(heard, [""; 0], "做成以后一秒里不出声");
 }
@@ -547,7 +547,7 @@ fn 一直扔() {
     let slot_num = t.g.menu.slots.iter().position(|s| *s == SlotRef::Result).expect("有结果格") as i16;
     t.g.act(Action::ContainerClick { container_id: t.g.menu.id, slot_num, button_num: 1, input: ContainerInput::Throw }, &mut t.w);
     let thrown: u32 = t.g.drops.list.iter().filter(|d| d.stack.name() == "emerald").map(|d| d.stack.count as u32).sum();
-    assert_eq!((thrown, offer(&t, id, 0).uses, t.g.inv.craft[0]), (3, 3, some("wheat", 4)), "Ctrl+Q 做到不够为止");
+    assert_eq!((thrown, offer(&t, id, 0).uses, t.g.inv.craft[0].clone()), (3, 3, some("wheat", 4)), "Ctrl+Q 做到不够为止");
 }
 
 /// 能力 villager-trading / 需求「买东西」 / 场景「进度」

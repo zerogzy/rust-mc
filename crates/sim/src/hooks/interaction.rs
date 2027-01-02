@@ -107,10 +107,32 @@ pub struct UseItemFinish<'a> {
     pub result_stack: Slot,
 }
 
+/// 玩家碰到经验球、就要捡的时候（NeoForge `PlayerXpEvent.PickupXp`）；离上一次捡不满 2 刻时不触发。
+/// 能取消：球留着，个数不变，下一刻再问。
+pub struct PickupXp<'a> {
+    pub actor: &'a Actor<'a>,
+    pub orb: &'a crate::orb::Orb,
+    pub cancel: bool,
+}
+
+/// 玩家得到或失去经验点之前（NeoForge `PlayerXpEvent.XpChange`），可以改 `amount`，能取消。
+pub struct XpChange<'a> {
+    pub actor: &'a Actor<'a>,
+    pub amount: i32,
+    pub cancel: bool,
+}
+
+/// 玩家升降级之前（NeoForge `PlayerXpEvent.LevelChange`），可以改 `levels`，能取消。得经验点升级时每升一级触发一次。
+pub struct LevelChange<'a> {
+    pub actor: &'a Actor<'a>,
+    pub levels: i32,
+    pub cancel: bool,
+}
+
 macro_rules! cancel {
     ($($ty:ty),*) => { $(impl Cancel for $ty { fn cancelled(&self) -> bool { self.cancel } })* };
 }
-cancel!(EntityInteract<'_>, AttackEntity<'_>, BreakSpeed<'_>, ItemToss<'_>);
+cancel!(EntityInteract<'_>, AttackEntity<'_>, BreakSpeed<'_>, ItemToss<'_>, PickupXp<'_>, XpChange<'_>, LevelChange<'_>);
 impl Cancel for UseItemFinish<'_> {}
 impl Cancel for PlayerClone<'_> {}
 impl Cancel for PlayerLoggedIn<'_> {}

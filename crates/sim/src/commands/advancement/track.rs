@@ -73,6 +73,15 @@ impl Commands {
             }
             blame(host, t, &mut d);
             let mut c = Ctx::new(self, host);
+            if let Some(batch) = d.smelted.take() {
+                let ids: Vec<_> = batch.iter().map(|id| id.as_str().to_string()).collect();
+                c.learn(&ids);
+                for id in ids {
+                    d.id = id;
+                    c.fire(t, &d);
+                }
+                continue;
+            }
             c.fire(t, &d);
             // `RecipeCraftingHolder.awardUsedRecipes`：合成过的就学会了
             if t == Trigger::RecipeCrafted {

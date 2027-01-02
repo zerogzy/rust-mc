@@ -5,9 +5,10 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 /// 类型里有这些字样的 `static` 会变。`OnceLock`、`LazyLock` 只定一次，不算。
-const CHANGES: [&str; 5] = ["Mutex", "RwLock", "Atomic", "Cell", "Swap"];
+const CHANGES: [&str; 6] = ["Mutex", "RwLock", "Atomic", "Cell", "Swap", "Table<"];
 
 const TABLE: &str = "只增的编号表：编号给出去就不变，几个世界共用一张也不会串";
+const SHARED: &str = "去重表：只有弱引用，内容不变，没人拿着就没了，几个世界共用也不会串";
 const CACHE: &str = "缓存：同样的键总算出同样的内容，清掉也只是重算";
 const START: &str = "启动时或换资源包时整份换掉，平时只读";
 const LOCAL: &str = "本线程一次调用里用，不带到下一次";
@@ -34,12 +35,12 @@ const ALLOWED: &[(&str, &str, &str)] = &[
     ("sim/src/behavior.rs", "ANY", START),
     ("sim/src/commands/dialog.rs", "READ", CACHE),
     ("sim/src/commands/numbers.rs", "READ", CACHE),
-    ("sim/src/components.rs", "TABLE", TABLE),
+    ("sim/src/components.rs", "T", SHARED),
     ("sim/src/damage_type.rs", "ALL", TABLE),
-    ("sim/src/item.rs", "TITLES", TABLE),
-    ("sim/src/item.rs", "FIREWORKS", TABLE),
+    ("sim/src/item.rs", "QUEUE", LOCAL),
+    ("sim/src/item.rs", "T", SHARED),
     ("sim/src/item_behavior.rs", "ANY", START),
-    ("sim/src/tech/mod.rs", "DATA", TABLE),
+    ("sim/src/tech/mod.rs", "T", SHARED),
     ("sim/src/tech/pipes.rs", "VALVE_BUSY", LOCAL),
     ("sim/src/tech/sorter.rs", "ROUTED", LOCAL),
     ("server/src/payloads.rs", "WORDS", "只增的字表：服务器发来的名字留成 'static，内容就是名字本身，几个世界共用也不会串"),
@@ -56,7 +57,6 @@ const ALLOWED: &[(&str, &str, &str)] = &[
     ("client/src/gui/menu/pack_files.rs", "OPEN", SCREEN),
     ("client/src/gui/mod.rs", "HOLDER", LOCAL),
     ("client/src/gui/mod.rs", "USING", SCREEN),
-    ("client/src/gui/mod.rs", "PACKS", SCREEN),
     ("client/src/gui/preview.rs", "CACHE", CACHE),
     ("client/src/home/mek.rs", "UNIT", SCREEN),
     ("client/src/ieanim.rs", "ANIM", SCREEN),

@@ -21,7 +21,7 @@
 pub mod players;
 
 pub use ::game::stored::{FireworkData, Item};
-use ::game::stored::{TagKind, kind};
+
 pub use players::{PlayerFile, UuidText};
 use ::game::Drops;
 use ::game::inventory::{Inventory, Slot, Stack};
@@ -29,10 +29,12 @@ use glam::IVec3;
 use serde::{Deserialize, Serialize};
 use sim::cloud::Cloud;
 use sim::gamerules::Difficulty;
+use sim::item::MAX_CONTENTS;
 use sim::level::{BlockEntity, Falling, Level, Moving, Sign, TICK_UNKNOWN, Tnt};
 use sim::mob::monster::EquipmentSlot;
 use sim::mob::poi::PackedPoi;
 use sim::mob::{Mob, Tie, bee};
+use sim::orb::Orb;
 use sim::things::{Frame, Stand};
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -165,19 +167,50 @@ fn region_of(c: Col) -> Region {
 }
 
 pub fn pack(s: Slot) -> Option<Item> {
-    s.map(|s| {
-        // 哪种物品的 tag 指着哪张表：和网络上的写法共用一个判断
-        let is = |k: TagKind| s.tag != 0 && kind(&s) == k;
-        let f = is(TagKind::Firework).then(|| s.firework());
-        let firework = f.map(|f| FireworkData { flight: f.flight, bursts: f.bursts.iter().map(|b| (b.shape, b.colors.clone(), b.fade.clone(), b.trail, b.twinkle)).collect() });
-        let tech = if is(TagKind::Tech) { sim::tech::data_text(&s) } else { String::new() };
-        let tag = if f.is_some() || !tech.is_empty() {
-            0
-        } else {
-            s.tag
-        };
-        Item { id: item_name(s.id), count: s.count, damage: s.damage as u32, tag, title: s.title.as_str().into(), firework, tech, components: sim::components::save(&s.comps) }
-    })
+    s.map(|s| Item { inside: inside(&s), ..alone(&s) })
+}
+
+/// 不管装着的东西。
+fn alone(s: &Stack) -> Item {
+    let f = (!s.firework_ref().is_plain()).then(|| s.firework());
+    let firework = f.map(|f| FireworkData { flight: f.flight, bursts: f.bursts.iter().map(|b| (b.shape, b.colors.clone(), b.fade.clone(), b.trail, b.twinkle)).collect() });
+    Item {
+        id: item_name(s.id),
+        count: s.count,
+        damage: s.damage as u32,
+        tag: s.tag,
+        title: s.title().as_str().into(),
+        firework,
+        tech: sim::tech::data_text(s),
+        components: sim::components::save(s.comps()),
+        inside: Vec::new(),
+        holds: 0,
+    }
+}
+
+/// [`Item::inside`]。不递归：套得深的会用光栈。
+fn inside(s: &Stack) -> Vec<Vec<Option<Item>>> {
+    if s.contents().is_empty() {
+        return Vec::new();
+    }
+    let holding = |v: &'_ Stack| !v.contents().is_empty();
+    // 里面的都排好了才轮到自己，倒过来就是外面的在前
+    let (mut order, mut done) = (Vec::new(), HashMap::new());
+    let mut todo = vec![s];
+    while let Some(&s) = todo.last() {
+        if !done.contains_key(&s.contents_id()) {
+            let more = todo.len();
+            todo.extend(s.contents().iter().flatten().filter(|s| holding(s) && !done.contains_key(&s.contents_id())));
+            if todo.len() > more {
+                continue;
+            }
+            done.insert(s.contents_id(), order.len());
+            order.push(s);
+        }
+        todo.pop();
+    }
+    let nth = |s: &Stack| if holding(s) { (order.len() - done[&s.contents_id()]) as u32 } else { 0 };
+    order.iter().rev().map(|s| s.contents().iter().map(|s| s.as_ref().map(|s| Item { holds: nth(s), ..alone(s) })).collect()).collect()
 }
 
 fn firework_of(f: &FireworkData) -> sim::item::Firework {
@@ -212,18 +245,51 @@ pub fn item_name(id: world::BlockId) -> String {
 
 pub fn unpack(i: &Option<Item>) -> Slot {
     let i = i.as_ref()?;
+    // 从最后一份读起，里面的物品装着的那份在后面，已经读好了。每份放在一件物品里，装的时候不用抄
+    let count = i.inside.len();
+    let mut read: Vec<Stack> = Vec::new();
+    for items in i.inside.iter().rev() {
+        let slot = |i: &Option<Item>| {
+            let i = i.as_ref()?;
+            if i.holds == 0 {
+                return unpack_alone(i);
+            }
+            let Some(inside) = (count.checked_sub(i.holds as usize)).filter(|&n| n < read.len()).map(|n| &read[n]) else {
+                world::log::warn_once(format!("存档里的物品 {} 装着第 {} 份东西，不对，丢掉", i.id, i.holds));
+                return None;
+            };
+            let mut s = unpack_alone(i)?;
+            s.share_contents(inside);
+            Some(s)
+        };
+        if items.len() > MAX_CONTENTS {
+            world::log::warn_once(format!("存档里的物品 {} 装着 {} 格东西，多出来的丢掉", i.id, items.len()));
+        }
+        let slots = items.iter().take(MAX_CONTENTS).map(slot).collect();
+        read.push(Stack::new(1, 1).with_contents(slots));
+    }
+    let mut s = unpack_alone(i)?;
+    if let Some(inside) = read.last() {
+        s.share_contents(inside);
+    }
+    Some(s)
+}
+
+/// 不管装着的东西。
+fn unpack_alone(i: &Item) -> Slot {
     if i.count == 0 {
         return None;
     }
     let id = item_named(&i.id)?;
-    let s = Stack { damage: i.damage as u16, title: sim::item::Name::new(&i.title), comps: sim::components::load(&i.components), ..Stack::new(id, i.count) };
-    Some(match (sim::tech::data_from_text(&i.tech), &i.firework) {
-        (Some(d), _) => s.with_tech(d),
-        // 写了科技数据但读不懂
-        _ if !i.tech.is_empty() => s,
-        (_, Some(f)) => s.with_firework(&firework_of(f)),
-        _ => Stack { tag: i.tag, ..s },
-    })
+    let mut s = Stack { damage: i.damage as u16, tag: i.tag, ..Stack::new(id, i.count) }.with_title(sim::item::Name::new(&i.title)).with_comps(sim::components::load(&i.components));
+    // 读不懂的科技数据丢掉
+    if let Some(d) = sim::tech::data_from_text(&i.tech) {
+        s = s.with_tech(d);
+    }
+    if let Some(f) = &i.firework {
+        s = s.with_firework(&firework_of(f));
+    }
+    Some(s)
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -291,11 +357,94 @@ impl CloudData {
     }
 }
 
+/// 一个经验球，键照 `ExperienceOrb.addAdditionalSaveData`。原版存成 short 的几个数按 i32 读：写坏的只截断，不让整个世界读不进来。
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "PascalCase")]
+struct OrbData {
+    #[serde(default, deserialize_with = "field_or_default")]
+    pos: [f64; 3],
+    #[serde(default, deserialize_with = "field_or_default")]
+    motion: [f64; 3],
+    #[serde(default = "OrbData::full", deserialize_with = "orb_health")]
+    health: i32,
+    #[serde(default, deserialize_with = "field_or_default")]
+    age: i32,
+    #[serde(default, deserialize_with = "field_or_default")]
+    value: i32,
+    #[serde(default = "OrbData::one", deserialize_with = "field_or_default")]
+    count: i32,
+    #[serde(default, deserialize_with = "field_or_default", skip_serializing_if = "OrbData::cold")]
+    fire: i32,
+}
+
+// 先把字段读完再试类型，避免坏向量剩下的元素影响同一存档里的其他数据。
+fn field_or_default<'de, T: serde::de::DeserializeOwned + Default, D: serde::Deserializer<'de>>(d: D) -> Result<T, D::Error> {
+    Ok(serde_json::from_value(serde_json::Value::deserialize(d)?).unwrap_or_default())
+}
+
+fn recipe_counts<'de, D: serde::Deserializer<'de>>(d: D) -> Result<std::collections::BTreeMap<String, i32>, D::Error> {
+    let value = serde_json::Value::deserialize(d)?;
+    Ok(value.as_object().into_iter().flatten().filter_map(|(key, n)| {
+        Some((key.clone(), i32::try_from(n.as_i64()?).ok()?))
+    }).collect())
+}
+
+// 数组里混进坏记录也只跳过这一条，不让整个世界回退到备份。
+fn orb_records<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<OrbData>, D::Error> {
+    let serde_json::Value::Array(entries) = serde_json::Value::deserialize(d)? else {
+        eprintln!("存档的经验球列表不是数组，已跳过");
+        return Ok(Vec::new());
+    };
+    let mut orbs = Vec::new();
+    for (i, entry) in entries.into_iter().enumerate() {
+        if entry.is_object() && let Ok(orb) = serde_json::from_value(entry) {
+            orbs.push(orb);
+        } else {
+            eprintln!("存档的经验球记录 {i} 损坏，已跳过");
+        }
+    }
+    Ok(orbs)
+}
+
+fn orb_health<'de, D: serde::Deserializer<'de>>(d: D) -> Result<i32, D::Error> {
+    Ok(serde_json::from_value(serde_json::Value::deserialize(d)?).unwrap_or_else(|_| OrbData::full()))
+}
+
+impl OrbData {
+    fn full() -> i32 {
+        5
+    }
+
+    fn one() -> i32 {
+        1
+    }
+
+    fn cold(fire: &i32) -> bool {
+        *fire == 0
+    }
+
+    fn of(o: &Orb) -> Self {
+        let short = |n: i32| n as i16 as i32;
+        Self { pos: o.pos.to_array(), motion: o.delta.to_array(), health: short(o.health), age: short(o.age), value: short(o.value), count: o.count, fire: short(o.fire) }
+    }
+
+    fn load(&self) -> Orb {
+        // `Entity.load`：速度大过 10 的那一轴当 0
+        let delta = self.motion.map(|v| if v.abs() > 10.0 { 0.0 } else { v });
+        let limits = glam::DVec3::new(30_000_512.0, 20_000_000.0, 30_000_512.0);
+        let pos = glam::DVec3::from(self.pos).clamp(-limits, limits);
+        let mut o = Orb::new(pos, delta.into(), self.value as i16 as i32);
+        [o.health, o.age, o.fire] = [self.health, self.age, self.fire].map(|n| n as i16 as i32);
+        o.count = if self.count > 0 { self.count } else { 1 };
+        o
+    }
+}
+
 /// 世界里自己会动的东西：箱子里装的、告示牌、等着的红石、下落的沙子……
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 #[serde(default)]
 pub struct LevelData {
-    /// 这一项和 `packs`、`weather`、`maps` 是几个世界共用的：写盘前挪到 `world.json`（[`DimensionData::detach`]）。
+    /// 这一项和 `weather`、`maps` 是几个世界共用的：写盘前挪到 `world.json`（[`DimensionData::detach`]）。
     #[serde(skip_serializing_if = "is_default")]
     pub(super) time: u64,
     blocks: Vec<Inside>,
@@ -311,8 +460,6 @@ pub struct LevelData {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     tick_unknown: Vec<usize>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    packs: Vec<Vec<Option<Item>>>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
     ender: Vec<Option<Item>>,
     /// (位置, 速度, 方块, 落了几刻)
     falling: Vec<([f64; 3], [f64; 3], String, u32)>,
@@ -322,6 +469,8 @@ pub struct LevelData {
     tnt_barrel: Vec<bool>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     clouds: Vec<CloudData>,
+    #[serde(default, deserialize_with = "orb_records", skip_serializing_if = "Vec::is_empty")]
+    orbs: Vec<OrbData>,
     /// (位置, 方块, 方向, 推出, 活塞自己, 进度, 上一刻进度)
     moving: Vec<([i32; 3], String, usize, bool, bool, f32, f32)>,
     /// 重生点：床头、朝向。
@@ -429,6 +578,9 @@ struct Inside {
     /// 还没装的战利品表和种子（commands-items design.md D10）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     loot: Option<(String, i64)>,
+    /// 熔炉一族烧成过的配方（experience-orbs design.md D7）；没有就不写。
+    #[serde(rename = "RecipesUsed", default, deserialize_with = "recipe_counts", skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    used: std::collections::BTreeMap<String, i32>,
     /// 蜂箱里的蜜蜂，只有模组带着走的那份有（carryon-logic design.md D2）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     hive: Option<HiveData>,
@@ -455,6 +607,7 @@ impl Inside {
             attachments: b.attachments.save(),
             extra: b.extra.save(),
             loot: b.loot.clone(),
+            used: b.used.iter().map(|(id, n)| (id.as_str().to_string(), *n)).collect(),
             hive: b.hive.as_deref().map(|h| HiveData::of(p, h)),
         }
     }
@@ -473,7 +626,7 @@ impl Inside {
         if let Some(m) = &self.extra {
             extra.load(m);
         }
-        BlockEntity { items, data: self.data, total: self.total, sign, viewers: 0, serial: 0, title: sim::item::Name::new(&self.title), tech: self.tech.clone(), attachments: attachments(&self.attachments, hooks), extra, loot: self.loot.clone(), hive: self.hive.as_ref().map(|h| Box::new(h.back())) }
+        BlockEntity { items, data: self.data, total: self.total, sign, viewers: 0, serial: 0, title: sim::item::Name::new(&self.title), tech: self.tech.clone(), attachments: attachments(&self.attachments, hooks), extra, loot: self.loot.clone(), used: self.used.iter().map(|(id, n)| (id.clone(), *n)).collect(), hive: self.hive.as_ref().map(|h| Box::new(h.back())) }
     }
 }
 
@@ -514,7 +667,7 @@ impl LevelData {
             .iter()
             // 手上工具箱开着时的临时格子不存（东西已经写回物品了）
             .filter(|(p, _)| !sim::tech::toolbox::in_hand(**p))
-            .filter(|(_, b)| b.sign.is_some() || !b.title.is_empty() || b.items.iter().any(|s| s.is_some()) || !no_data(&b.data) || b.tech.as_ref().is_some_and(|t| t.worth()) || b.attachments.save().is_some() || b.extra.save().is_some() || b.loot.is_some())
+            .filter(|(_, b)| b.sign.is_some() || !b.title.is_empty() || b.items.iter().any(|s| s.is_some()) || !no_data(&b.data) || b.tech.as_ref().is_some_and(|t| t.worth()) || b.attachments.save().is_some() || b.extra.save().is_some() || b.loot.is_some() || !b.used.is_empty())
             .map(|(p, b)| Inside::of(*p, b))
             .collect();
         blocks.sort_by_key(|b| b.pos);
@@ -525,7 +678,6 @@ impl LevelData {
             tick_types: true,
             tick_blocks: waiting.iter().enumerate().filter(|(_, t)| t.4 < TICK_UNKNOWN).map(|(i, t)| (i, world::reg().blocks[t.4 as usize].ident.as_str().to_string())).collect(),
             tick_unknown: waiting.iter().enumerate().filter(|(_, t)| t.4 == TICK_UNKNOWN).map(|(i, _)| i).collect(),
-            packs: if shared { lv.packs.iter().map(|v| items(v)).collect() } else { Vec::new() },
             ender: if shared { items(&lv.ender) } else { Vec::new() },
             falling: {
                 let logs = lv.timber.iter().flat_map(|t| t.logs()).map(|(p, id)| (p.to_array(), [0.0; 3], world::name_of(id), 0));
@@ -534,6 +686,7 @@ impl LevelData {
             tnt: lv.tnt.iter().map(|t| (t.pos.to_array(), t.vel.to_array(), t.fuse)).collect(),
             tnt_barrel: lv.tnt.iter().map(|t| t.barrel).collect(),
             clouds: lv.clouds.iter().filter_map(CloudData::of).collect(),
+            orbs: lv.orbs.iter().map(OrbData::of).collect(),
             moving: lv.moving.iter().map(|(p, m)| (p.to_array(), world::name_of(m.id), m.dir, m.extending, m.source, m.progress, m.old)).collect(),
             spawn: spawn.map(|(p, y)| (p.to_array(), y)),
             weather: if shared {
@@ -572,7 +725,6 @@ impl LevelData {
             (w.raining, w.thundering, w.rain_time, w.thunder_time) = (s.raining, s.thundering, s.rain_time, s.thunder_time);
             lv.prepare_weather(s.raining, s.thundering);
         }
-        lv.packs = self.packs.iter().map(|v| items(v)).collect();
         lv.wirenet = sim::tech::wire::Net::load(&self.wires);
         lv.veins = self.veins.clone();
         lv.vein_chunks = self.vein_chunks.iter().map(|&[x, z]| (x, z)).collect();
@@ -646,10 +798,18 @@ impl LevelData {
         lv.claimed_structures = self.claimed_structures.iter().cloned().collect();
         for (i, &(p, v, fuse)) in self.tnt.iter().enumerate() {
             let barrel = self.tnt_barrel.get(i).copied().unwrap_or(false);
-            lv.tnt.push(Tnt { pos: p.into(), old: p.into(), vel: v.into(), fuse, barrel, key: 0 });
+            lv.tnt.push(Tnt { pos: p.into(), old: p.into(), vel: v.into(), fuse, barrel, key: 0, by: 0 });
         }
         // 药水已经不存在的（卸了模组）不要
         lv.clouds.extend(self.clouds.iter().filter_map(CloudData::load));
+        for o in &self.orbs {
+            let orb = o.load();
+            if orb.value > 0 {
+                lv.add_orb(orb);
+            } else {
+                eprintln!("存档的经验球点数无效，已跳过：{}", orb.value);
+            }
+        }
         for (p, id, dir, extending, source, progress, old) in &self.moving {
             if let Some(id) = block_named(id, "推动中的方块") {
                 lv.moving.insert((*p).into(), Moving { id, dir: (*dir).min(5), extending: *extending, source: *source, progress: *progress, old: *old, born: 0, ticked: 0 });
@@ -666,6 +826,9 @@ pub struct PlayerData {
     pub mode: String,
     pub flying: bool,
     selected: usize,
+    /// 死亡结算后、重生之前也能退出。重连不能重复掉出经验和物品。
+    #[serde(default, deserialize_with = "field_or_default", skip_serializing_if = "std::ops::Not::not")]
+    death_dropped: bool,
     items: Vec<Option<Item>>,
     armor: Vec<Option<Item>>,
     offhand: Option<Item>,
@@ -826,8 +989,6 @@ struct SharedLevel {
     time: u64,
     weather: WeatherData,
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    packs: Vec<Vec<Option<Item>>>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
     maps: Vec<MapData>,
 }
 
@@ -876,7 +1037,7 @@ impl DimensionData {
     /// 共用的那几项拿走，剩下的才是这个维度的 `level.json`。
     fn detach(&mut self) -> SharedLevel {
         let l = &mut self.level;
-        SharedLevel { time: std::mem::take(&mut l.time), weather: std::mem::take(&mut l.weather), packs: std::mem::take(&mut l.packs), maps: std::mem::take(&mut l.maps) }
+        SharedLevel { time: std::mem::take(&mut l.time), weather: std::mem::take(&mut l.weather), maps: std::mem::take(&mut l.maps) }
     }
 }
 /// 一个兴趣点（`PoiRecord.Packed`，字段名照原版）。
@@ -927,6 +1088,7 @@ struct SnapshotData {
 /// 装上模组附件里物品、方块、生物的写法，和存档里别处的一样（烟花、枪、染色都留着，ftb-essentials-mod design.md D1、
 /// carryon-logic design.md D4）。方块、生物身上的附件按 `hooks`（启动时那份总线）认。读存档之前调，进程里第一次有效。
 pub fn install_codecs(hooks: &Arc<sim::hooks::Hooks>) {
+    crate::stack::init();
     use sim::hooks::{BlockSnapshot, SnapshotCodec};
     static HOOKS: std::sync::OnceLock<Arc<sim::hooks::Hooks>> = std::sync::OnceLock::new();
     let _ = HOOKS.set(hooks.clone());
@@ -987,6 +1149,9 @@ struct MobData {
     /// 驯服它的玩家；以前的存档没有，算 0 号位的。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     owner: Option<UuidText>,
+    /// 上次伤害它的玩家和剩余刻数。只存 UUID，免得读档后指向别人。
+    #[serde(default, deserialize_with = "field_or_default", skip_serializing_if = "Option::is_none")]
+    player_credit: Option<(UuidText, u16)>,
     /// 摞在第几只头上。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     on: Option<u32>,
@@ -1045,6 +1210,7 @@ impl PlayerData {
             .into(),
             flying: p.flying,
             selected: inv.selected,
+            death_dropped: !p.alive() && inv.death_dropped,
             items: inv.items.iter().map(|s| pack(s.clone())).collect(),
             armor: inv.armor.iter().map(|s| pack(s.clone())).collect(),
             offhand: pack(inv.offhand.clone()),
@@ -1094,6 +1260,7 @@ impl PlayerData {
         let effect = sim::vitals::Effect::parse;
         p.fall_distance = d.fall;
         p.xp = d.xp.clone();
+        p.xp.sanitize();
         p.vitals = sim::vitals::Vitals {
             health: d.health,
             absorption: d.absorption,
@@ -1119,6 +1286,7 @@ impl PlayerData {
 
     /// 恢复物品栏；放不下的返回出去（扔在脚边）。
     pub fn restore(&self, inv: &mut Inventory) -> Vec<Stack> {
+        inv.death_dropped = self.death_dropped && self.vitals.as_ref().is_some_and(|v| v.dead.is_some());
         for (d, s) in inv.items.iter_mut().zip(&self.items) {
             *d = unpack(s);
         }
@@ -1164,7 +1332,7 @@ impl WorldData {
     /// 拼回来。
     fn attach(&mut self, mut d: DimensionData) {
         let s = std::mem::take(&mut self.shared);
-        (d.level.time, d.level.weather, d.level.packs, d.level.maps) = (s.time, s.weather, s.packs, s.maps);
+        (d.level.time, d.level.weather, d.level.maps) = (s.time, s.weather, s.maps);
         self.overworld = d;
     }
 
@@ -1272,7 +1440,7 @@ impl MobData {
         let equipment = EquipmentSlot::ALL.into_iter().filter_map(|s| Some((s.name().to_string(), pack(m.item_by_slot(s))?))).collect();
         let plain = sim::mob::monster::DropChances::default();
         let drop_chances = EquipmentSlot::ALL.into_iter().zip(m.drop_chances().0).zip(plain.0).filter(|((_, c), p)| c != p).map(|((s, c), _)| (s.name().to_string(), c)).collect();
-        MobData { fire: m.fire, equipment, drop_chances, attachments, mod_data, modifiers, bases, brain, sleeping_pos, effects, effect_ambient, leash: None, owner: m.owner.map(Into::into), on: None, hive: m.bee.hive.map(|p| p.to_array()), kind: m.kind.spec().name.into(), pos: m.pos.to_array(), yaw: m.yaw, health: m.health, age: m.age, love: m.love, variant: m.variant, color: m.color, flags: m.flags }    }
+        MobData { fire: m.fire, player_credit: m.player_credit.map(|(id, n)| (id.into(), n)), equipment, drop_chances, attachments, mod_data, modifiers, bases, brain, sleeping_pos, effects, effect_ambient, leash: None, owner: m.owner.map(Into::into), on: None, hive: m.bee.hive.map(|p| p.to_array()), kind: m.kind.spec().name.into(), pos: m.pos.to_array(), yaw: m.yaw, health: m.health, age: m.age, love: m.love, variant: m.variant, color: m.color, flags: m.flags }    }
 
     /// 附件按 `hooks` 里登记的类型认。
     fn back(d: &MobData, hooks: &sim::hooks::Hooks) -> Option<Mob> {
@@ -1289,6 +1457,7 @@ impl MobData {
                 TieData::Mob(i) => Tie::Mob(i),
             });
             m.owner = d.owner.map(Into::into);
+            m.player_credit = d.player_credit.filter(|c| c.1 > 0).map(|(id, n)| (id.into(), n.min(100)));
             m.bee.hive = d.hive.map(Into::into);
             // 这次启动没有的效果跳过
             m.effects = d
@@ -2257,6 +2426,70 @@ mod tests {
         }
     }
 
+    #[test]
+    fn bad_orb_record_keeps_neighbors() {
+        for (records, expected) in [(r#"[{"Value":3},null,7,[],{"Value":5}]"#, vec![3, 5]), ("false", vec![])] {
+            let data: LevelData = serde_json::from_str(&format!(r#"{{"tnt_barrel":[true],"orbs":{records}}}"#)).unwrap();
+            assert_eq!(data.tnt_barrel, [true]);
+            assert_eq!(data.orbs.iter().map(|o| o.load().value).collect::<Vec<_>>(), expected);
+        }
+    }
+
+    /// 经验球：缺的键用默认、写坏的数截断，都读得进来。
+    #[test]
+    fn broken_orbs_still_load() {
+        let load = |text: &str| serde_json::from_str::<OrbData>(text).unwrap().load();
+        let o = load(r#"{"Pos":[1.5,64.0,2.5]}"#);
+        assert_eq!((o.pos, o.delta, o.value, o.count, o.age, o.health, o.fire), (glam::DVec3::new(1.5, 64.0, 2.5), glam::DVec3::ZERO, 0, 1, 0, 5, 0));
+        let o = load(r#"{"Pos":[0,0,0],"Motion":[11,-3,-10.5],"Health":70000,"Age":-70000,"Value":65539,"Count":-2,"Fire":40000}"#);
+        assert_eq!(o.delta, glam::DVec3::new(0.0, -3.0, 0.0), "快过 10 的那一轴当 0");
+        assert_eq!((o.value, o.count, o.age, o.health, o.fire), (3, 1, -4464, 4464, -25536));
+    }
+
+    #[test]
+    fn malformed_field_or_defaults_are_local() {
+        let text = r#"{"time":37,"orbs":[{"Value":3},{"Pos":[1,2],"Motion":[1],"Count":4294967296,"Health":-4294967296,"Value":7},{"Pos":[1,2,3],"Value":17}]}"#;
+        let data: LevelData = serde_json::from_str(text).unwrap();
+        assert_eq!(data.time, 37);
+        assert_eq!(data.orbs.len(), 3);
+        let [a, b, c] = std::array::from_fn(|i| data.orbs[i].load());
+        assert_eq!((a.pos, a.value), (glam::DVec3::ZERO, 3));
+        assert_eq!((b.pos, b.delta, b.health, b.count, b.value), (glam::DVec3::ZERO, glam::DVec3::ZERO, 5, 1, 7));
+        assert_eq!((c.pos.to_array(), c.value), ([1.0, 2.0, 3.0], 17));
+    }
+
+    #[test]
+    fn orb_coordinates_are_bounded_before_collision() {
+        let o = serde_json::from_str::<OrbData>(r#"{"Pos":[1e100,-1e90,-1e80],"Value":1}"#).unwrap().load();
+        assert_eq!(o.pos.to_array(), [30_000_512.0, -20_000_000.0, -30_000_512.0]);
+        assert_eq!(o.old, o.pos);
+    }
+
+    /// 原版按有符号短整数存储，负的着火计时也要保留。
+    #[test]
+    fn orb_signed_shorts() {
+        let mut orb = Orb::new(glam::DVec3::ZERO, glam::DVec3::ZERO, 65537);
+        (orb.fire, orb.age, orb.health) = (-1, 65538, 65539);
+        let text = serde_json::to_string(&OrbData::of(&orb)).unwrap();
+        let back = serde_json::from_str::<OrbData>(&text).unwrap().load();
+        assert_eq!((back.fire, back.age, back.health, back.value), (-1, 2, 3, 1));
+    }
+
+    /// 以前的存档没有经验球这一栏；有球的存了读回来一样。
+    #[test]
+    fn orbs_round_trip() {
+        let mut j = serde_json::to_value(LevelData::default()).unwrap();
+        assert!(j.as_object_mut().unwrap().remove("orbs").is_none(), "没有球就不写");
+        assert!(serde_json::from_value::<LevelData>(j).unwrap().orbs.is_empty());
+        let mut lv = Level::new(1);
+        let mut orb = Orb::new(glam::DVec3::new(-3.25, 70.5, 8.0), glam::DVec3::new(0.1, -0.2, 0.3), 37);
+        (orb.count, orb.age, orb.health, orb.fire) = (4, 5999, 3, 77);
+        lv.add_orb(orb.clone());
+        let text = serde_json::to_string(&LevelData::capture(&lv, None)).unwrap();
+        let back = serde_json::from_str::<LevelData>(&text).unwrap().orbs[0].load();
+        assert_eq!(back, orb);
+    }
+
     /// 测试辅助自己对不对：写一个存档、读回来。
     #[test]
     fn testkit_writes_and_reads() {
@@ -2287,11 +2520,13 @@ mod tests {
         assert!(plain.get("fire").is_none() && plain.get("equipment").is_none() && plain.get("drop_chances").is_none(), "平常的不写：{plain}");
         let m = mobs.get_mut(id).unwrap();
         m.ignite(100);
+        m.player_credit = Some(([1, 2, 3, 4], 56));
         m.set_item_slot(EquipmentSlot::MainHand, sim::item::Stack::named("iron_sword", 1));
         m.set_drop_chance(EquipmentSlot::MainHand, 2.0);
         let text = serde_json::to_string(&MobData::of(m)).unwrap();
         let back = MobData::back(&serde_json::from_str(&text).unwrap(), mobs.hooks()).unwrap();
         assert_eq!(back.fire, 100);
+        assert_eq!(back.player_credit, Some(([1, 2, 3, 4], 56)));
         assert_eq!(back.item_by_slot(EquipmentSlot::MainHand).map(|s| s.name()), Some("iron_sword"));
         assert_eq!(back.item_by_slot(EquipmentSlot::OffHand), None);
         assert_eq!(back.drop_chances().0, mobs.get(id).unwrap().drop_chances().0);
@@ -2344,6 +2579,17 @@ mod tests {
         delete(&root, "旧世界").unwrap();
         assert!(list(&root).is_empty());
         fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn corrupt_progress_does_not_convert_to_levels() {
+        let mut p = sim::player::Player::new(glam::DVec3::ZERO, sim::player::GameMode::Survival);
+        p.xp.progress = 1e38;
+        p.xp.level = -1;
+        PlayerData::capture(&p, &Inventory::default()).restore_vitals(&mut p);
+        assert_eq!((p.xp.progress, p.xp.level), (0.0, 0));
+        p.give_xp(7);
+        assert_eq!((p.xp.progress, p.xp.level), (0.0, 1));
     }
 
     #[test]

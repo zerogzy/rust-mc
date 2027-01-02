@@ -461,6 +461,11 @@ impl Mobs {
                 }
                 self.tell_exts(w.0, |x, h| x.born(h, m, j, child));
                 self.out.puff("heart", m, 7);
+                // Animal.finalizeSpawnChildFromBreeding
+                if self.world.drops {
+                    let value = self.n(7) as i32 + 1;
+                    self.out.events.push(Event::Orb { pos: m.pos, value });
+                }
             }
         }
         true

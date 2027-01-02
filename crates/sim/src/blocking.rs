@@ -120,7 +120,7 @@ pub(crate) struct Block {
 impl Player {
     /// 照两只手里的东西算 [`Player::guarding`]。
     pub fn mark_guarding(&mut self, main: Slot, off: Slot) {
-        let held = [None, main, off][self.holding.min(2) as usize];
+        let held = [None, main, off][self.holding.min(2) as usize].clone();
         self.guarding = held.and_then(|s| crate::components::get(&s, KEY)).is_some_and(|t| past_delay(t.as_compound(), self.held_for));
     }
 
@@ -131,7 +131,7 @@ impl Player {
             return out;
         }
         let off = self.holding == 2;
-        let Some((s, tag)) = self.vitals.worn.gear()[off as usize].and_then(|s| Some((s, crate::components::get(&s, KEY)?))) else { return out };
+        let Some((s, tag)) = self.vitals.worn.gear()[off as usize].clone().and_then(|s| Some((s.clone(), crate::components::get(&s, KEY)?))) else { return out };
         let c = tag.as_compound();
         let get = |key: &str| c.and_then(|c| c.get(key));
         if !past_delay(c, self.held_for) || get("bypassed_by").is_some_and(|t| listed(t, hit.cause)) || hit.piercing {
@@ -202,10 +202,10 @@ mod tests {
     #[test]
     fn only_what_carries_the_component() {
         let (plain, food) = (Stack::named("stick", 1).unwrap(), Stack::named("bread", 1).unwrap());
-        let with = |s: Stack| Stack { comps: crate::components::load(r#"{"minecraft:blocks_attacks":{}}"#), ..s };
-        assert!(!raises(&plain) && raises(&with(plain)));
+        let with = |s: Stack| s.with_comps(crate::components::load(r#"{"minecraft:blocks_attacks":{}}"#));
+        assert!(!raises(&plain) && raises(&with(plain.clone())));
         assert!(!raises(&food) && !raises(&with(food)), "能吃的还是吃");
-        let also = |more: &str| Stack { comps: crate::components::load(&format!(r#"{{"minecraft:blocks_attacks":{{}},{more}}}"#)), ..plain };
+        let also = |more: &str| plain.clone().with_comps(crate::components::load(&format!(r#"{{"minecraft:blocks_attacks":{{}},{more}}}"#)));
         assert!(!raises(&also(r#""minecraft:consumable":{}"#)), "带 consumable 的也是吃");
         assert!(!raises(&also(r#""minecraft:equippable":{"slot":"head"}"#)), "能穿的先穿");
         assert!(raises(&also(r#""minecraft:equippable":{"slot":"offhand","swappable":false}"#)), "右键不能换的照样举");

@@ -309,7 +309,7 @@ fn 双击收拢结果整份拿() {
             g.inv.carried = st("dirt", held);
             // 第 2 格是空的背包格
             g.act(Action::ContainerClick { container_id, slot_num: 2, button_num: 0, input: ::game::menu::ContainerInput::PickupAll }, &mut w);
-            assert_eq!((g.inv.carried, g.menu.get(&g.inv, INPUT)), (st("dirt", after), st("cobblestone", left)), "手上原来 {held} 个");
+            assert_eq!((&g.inv.carried, g.menu.get(&g.inv, INPUT)), (&st("dirt", after), st("cobblestone", left)), "手上原来 {held} 个");
         }
     });
 }
@@ -335,8 +335,8 @@ fn 连点结果格() {
             let (mut g, mut w) = authority();
             w.0.insert(AT.to_array(), state);
             g.open_menu(menu, state, &mut w);
-            let spare = carried.map(|s| Stack { count: 5, ..s });
-            (g.inv.craft[0], g.inv.items[9]) = (input, spare);
+            let spare = carried.clone().map(|s| Stack { count: 5, ..s });
+            (g.inv.craft[0], g.inv.items[9]) = (input.clone(), spare.clone());
             let mut sc = Screen::try_block(menu, state, &g.lv, GUI, &BOOKS).expect("前提：有界面");
             let mut gui = gui();
             sc.update(&gui, &mut Port::new(&mut g, &mut w));
@@ -344,7 +344,7 @@ fn 连点结果格() {
             for _ in 0..clicks {
                 press(&mut sc, &mut gui, &mut g, &mut w, at);
             }
-            assert_eq!((g.inv.carried, g.inv.craft[0], g.inv.items[9]), (carried, left, spare), "{menu:?}，原料 {input:?}");
+            assert_eq!((&g.inv.carried, &g.inv.craft[0], &g.inv.items[9]), (&carried, &left, &spare), "{menu:?}，原料 {input:?}");
         }
     });
 }
@@ -365,7 +365,7 @@ fn 连点背包里的一叠() {
             for _ in 0..2 {
                 press(&mut sc, &mut gui, &mut g, &mut w, at);
             }
-            assert_eq!((g.inv.carried, g.inv.items[9]), (held, kept), "{name}");
+            assert_eq!((&g.inv.carried, &g.inv.items[9]), (&held, &kept), "{name}");
         }
     });
 }
@@ -519,7 +519,7 @@ fn 打开之前方块就没了() {
                 g.inv.carried = cobble.clone();
                 click_input(&mut g, &mut w, id);
                 let after = if stays { (cobble.clone(), None) } else { (None, cobble.clone()) };
-                assert_eq!((g.inv.craft[0].clone(), g.inv.carried), after, "{what}，{when}：（原料格, 鼠标上）");
+                assert_eq!((&g.inv.craft[0], &g.inv.carried), (&after.0, &after.1), "{what}，{when}：（原料格, 鼠标上）");
                 (g.inv.craft[0], g.inv.carried) = (None, None);
                 g.tick_all(&mut w, &mut [] as &mut [(u32, NoHost)]);
                 assert_eq!(g.menu.menu, stays.then_some(want), "{what}，{when}以后又过了一刻");

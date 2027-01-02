@@ -282,6 +282,9 @@ impl Mob {
         if self.attacker == who {
             self.attacker = 0;
         }
+        if self.local_credit.is_some_and(|c| c.0 == who) {
+            self.local_credit = None;
+        }
         let who = EntityRef::Human(who);
         let Some(e) = self.ext.as_mut() else { return };
         e.foe_left |= fighting;

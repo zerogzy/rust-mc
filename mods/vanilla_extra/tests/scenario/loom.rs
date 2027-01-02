@@ -66,9 +66,9 @@ pub fn banner(color: &str, n: usize, count: u8) -> Stack {
 }
 
 /// `s` 出的结果：1 面，最上面多一层，别的都照旧。
-pub fn woven(s: Stack, pattern: &str, color: &str) -> Stack {
-    let mut out = Stack { count: 1, ..s };
-    let mut l = layers(&s);
+pub fn woven(s: &Stack, pattern: &str, color: &str) -> Stack {
+    let mut out = Stack { count: 1, ..s.clone() };
+    let mut l = layers(s);
     l.push(layer(pattern, color));
     set_layers(&mut out, &l);
     out
@@ -172,14 +172,14 @@ impl Table {
     fn load(&mut self, items: &[Stack]) {
         self.g.inv.craft = Default::default();
         for (slot, s) in items.iter().enumerate() {
-            assert_eq!(self.put(slot as i16, *s), None, "前提：{} 放得进第 {slot} 格", s.name());
-            assert_eq!(self.slot(slot as i16), Some(*s));
+            assert_eq!(self.put(slot as i16, s.clone()), None, "前提：{} 放得进第 {slot} 格", s.name());
+            assert_eq!(self.slot(slot as i16).as_ref(), Some(s));
         }
     }
 
     /// 物品栏 36 格里有几个 `s` 这样的。
     fn count(&self, s: &Stack) -> u32 {
-        self.g.inv.items.iter().flatten().filter(|i| Stack { count: s.count, ..**i } == *s).map(|i| i.count as u32).sum()
+        self.g.inv.items.iter().flatten().filter(|i| Stack { count: s.count, ..(**i).clone() } == *s).map(|i| i.count as u32).sum()
     }
 
     /// 物品栏 36 格里一共几件东西。
@@ -199,12 +199,12 @@ fn every_basic_pattern() {
     let names: BTreeSet<&str> = NO_ITEM_REQUIRED.iter().map(|n| short(n)).collect();
     assert_eq!(names.len(), 32, "前提：32 种各不相同");
     let white = stack("white_banner", 1);
-    t.load(&[white, stack("red_dye", 1)]);
+    t.load(&[white.clone(), stack("red_dye", 1)]);
     assert_eq!((t.selected(), t.slot(RESULT)), (-1, None), "没选的时候没有结果");
     for (i, name) in NO_ITEM_REQUIRED.iter().enumerate() {
         t.button(i as i32);
         assert_eq!(t.selected(), i as i8, "选 {name}");
-        assert_eq!(t.slot(RESULT), Some(woven(white, name, "red")), "选 {name}");
+        assert_eq!(t.slot(RESULT), Some(woven(&white, name, "red")), "选 {name}");
     }
     assert_eq!(t.inputs(), [Some(white), Some(stack("red_dye", 1)), None], "只是选，不用掉东西");
 }
@@ -215,11 +215,11 @@ fn every_pattern_item() {
     let mut t = Table::new();
     let white = stack("white_banner", 1);
     for (item, pattern) in PATTERN_ITEMS {
-        t.load(&[white, stack("red_dye", 1)]);
+        t.load(&[white.clone(), stack("red_dye", 1)]);
         assert_eq!((t.selected(), t.slot(RESULT)), (-1, None), "前提：放 {item} 以前没选");
         assert_eq!(t.put(PATTERN, pattern_item(item)), None, "前提：{item} 放得进");
         assert_eq!(t.selected(), 0, "{item}：自动选中");
-        assert_eq!(t.slot(RESULT), Some(woven(white, pattern, "red")), "{item}");
+        assert_eq!(t.slot(RESULT), Some(woven(&white, pattern, "red")), "{item}");
     }
 }
 
@@ -227,12 +227,12 @@ fn every_pattern_item() {
 #[test]
 fn selectable_patterns() {
     let (b, d) = (Some(stack("white_banner", 1)), Some(stack("red_dye", 1)));
-    assert_eq!(selectable(&[b, d, None]), NO_ITEM_REQUIRED);
+    assert_eq!(selectable(&[b.clone(), d.clone(), None]), NO_ITEM_REQUIRED);
     for (item, pattern) in PATTERN_ITEMS {
-        let only: Vec<&str> = selectable(&[b, d, Some(pattern_item(item))]).iter().map(|n| short(n)).collect();
+        let only: Vec<&str> = selectable(&[b.clone(), d.clone(), Some(pattern_item(item))]).iter().map(|n| short(n)).collect();
         assert_eq!(only, [pattern], "{item}");
     }
-    for missing in [[None, d, None], [b, None, None], [None, None, None], [None, d, Some(pattern_item("creeper"))]] {
+    for missing in [[None, d.clone(), None], [b, None, None], [None, None, None], [None, d, Some(pattern_item("creeper"))]] {
         assert!(selectable(&missing).is_empty(), "{missing:?}");
     }
 }
@@ -241,7 +241,7 @@ fn selectable_patterns() {
 #[test]
 fn keeps_everything_on_the_banner() {
     const LORE: &str = "minecraft:lore";
-    let mut home = Stack { title: Name::new("家"), ..banner("blue", 2, 3) };
+    let mut home = banner("blue", 2, 3).with_title(Name::new("家"));
     let lore = snbt::parse(r#"["旧"]"#).expect("写法是对的");
     components::apply(&mut home, &[(LORE.to_string(), Some(lore.clone()))].into());
     let mut t = Table::new();
@@ -249,7 +249,7 @@ fn keeps_everything_on_the_banner() {
         t.load(&[home.clone(), stack(&format!("{color}_dye"), 1)]);
         t.button(circle() as i32);
         let out = t.slot(RESULT).unwrap_or_else(|| panic!("{color}：应有结果"));
-        assert_eq!((out.name(), out.count, out.title), ("blue_banner", 1, home.title.clone()),"{color}：还是蓝旗，名字还在");
+        assert_eq!((out.name(), out.count, out.title()), ("blue_banner", 1, home.title()),"{color}：还是蓝旗，名字还在");
         assert_eq!(layers(&out), [layer("creeper", "red"), layer("border", "black"), layer("circle", color)], "{color}：新的一层在最上面");
         assert!(components::get(&out, LORE).is_some_and(|l| components::equal(&l, &lore)), "{color}：别的组件还在");
         assert_eq!(t.slot(BANNER), Some(home.clone()), "{color}：放着的旗没有变");
@@ -263,9 +263,9 @@ fn six_layers_at_most() {
     let (five, six) = (banner("white", 5, 1), banner("white", 6, 1));
     let red = stack("red_dye", 1);
     let i = circle() as i32;
-    t.load(&[five, red]);
+    t.load(&[five.clone(), red.clone()]);
     t.button(i);
-    assert_eq!((t.selected(), t.slot(RESULT)), (i as i8, Some(woven(five, "circle", "red"))), "5 层的");
+    assert_eq!((t.selected(), t.slot(RESULT)), (i as i8, Some(woven(&five, "circle", "red"))), "5 层的");
     assert_eq!(layers(&t.slot(RESULT).unwrap()).len(), 6);
     // 选着的时候换成 6 层的
     assert_eq!(t.put(BANNER, six), Some(five), "前提：换上了");
@@ -273,7 +273,7 @@ fn six_layers_at_most() {
 
     // 指令给得出 7 层的，一样不行
     for n in [6, 7] {
-        t.load(&[banner("white", n, 1), red]);
+        t.load(&[banner("white", n, 1), red.clone()]);
         t.button(i);
         assert_eq!((t.selected(), t.slot(RESULT)), (-1, None), "{n} 层的，选圆形");
         assert_eq!(t.pick(RESULT), None, "{n} 层的，拿不到东西");
@@ -288,13 +288,13 @@ fn taking_the_result() {
     let mut t = Table::new();
     let creeper = pattern_item("creeper");
     let (white, red) = (|n| stack("white_banner", n), |n| stack("red_dye", n));
-    let out = woven(white(1), "creeper", "red");
-    t.load(&[white(2), red(2), creeper]);
-    assert_eq!((t.selected(), t.slot(RESULT), t.tick()), (0, Some(out), 0), "前提：有结果，还没响过");
+    let out = woven(&white(1), "creeper", "red");
+    t.load(&[white(2), red(2), creeper.clone()]);
+    assert_eq!((t.selected(), t.slot(RESULT), t.tick()), (0, Some(out.clone()), 0), "前提：有结果，还没响过");
 
-    assert_eq!(t.pick(RESULT), Some(out));
-    assert_eq!(t.inputs(), [Some(white(1)), Some(red(1)), Some(creeper)], "第一次以后");
-    assert_eq!((t.selected(), t.slot(RESULT)), (0, Some(out)), "结果还在");
+    assert_eq!(t.pick(RESULT).as_ref(), Some(&out));
+    assert_eq!(t.inputs(), [Some(white(1)), Some(red(1)), Some(creeper.clone())], "第一次以后");
+    assert_eq!((t.selected(), t.slot(RESULT)), (0, Some(out.clone())), "结果还在");
     assert_eq!(t.tick(), 1, "响一声");
 
     assert_eq!(t.pick(RESULT), Some(out));
@@ -344,21 +344,21 @@ fn sounds_once_per_tick() {
 #[test]
 fn other_ways_of_taking() {
     let (white, creeper) = (stack("white_banner", 1), pattern_item("creeper"));
-    let out = woven(white, "creeper", "red");
+    let out = woven(&white, "creeper", "red");
     let mut t = Table::new();
-    t.load(&[stack("white_banner", 3), stack("red_dye", 5), creeper]);
+    t.load(&[stack("white_banner", 3), stack("red_dye", 5), creeper.clone()]);
     t.click(RESULT, 0, QuickMove);
-    assert_eq!(t.inputs(), [None, Some(stack("red_dye", 2)), Some(creeper)], "Shift 点");
+    assert_eq!(t.inputs(), [None, Some(stack("red_dye", 2)), Some(creeper.clone())], "Shift 点");
     // 倒着找空格子（moveItemStackTo(stack, 4, 40, true)），同样的叠在一起
-    assert_eq!((t.slot(HOTBAR + 8), t.total()), (Some(Stack { count: 3, ..out }), 3), "都在快捷栏最后一格");
+    assert_eq!((t.slot(HOTBAR + 8), t.total()), (Some(Stack { count: 3, ..out.clone() }), 3), "都在快捷栏最后一格");
     assert_eq!((t.selected(), t.tick()), (-1, 1), "一刻里只响一声");
 
     let mut t = Table::new();
-    t.load(&[stack("white_banner", 2), stack("red_dye", 2), creeper]);
+    t.load(&[stack("white_banner", 2), stack("red_dye", 2), creeper.clone()]);
     assert!(t.g.drops.list.is_empty(), "前提：地上没有东西");
     t.click(RESULT, 0, Throw);
-    let fell: Vec<Stack> = t.g.drops.list.iter().map(|d| d.stack).collect();
-    assert_eq!(fell, [out], "丢出去一面");
+    let fell: Vec<&Stack> = t.g.drops.list.iter().map(|d| &d.stack).collect();
+    assert_eq!(fell, [&out], "丢出去一面");
     assert_eq!(t.inputs(), [Some(white), Some(stack("red_dye", 1)), Some(creeper)], "丢出去以后");
 }
 
@@ -366,14 +366,14 @@ fn other_ways_of_taking() {
 #[test]
 fn double_click_also_takes_the_result() {
     let creeper = pattern_item("creeper");
-    let out = woven(stack("white_banner", 1), "creeper", "red");
+    let out = woven(&stack("white_banner", 1), "creeper", "red");
     for (held, taken) in [(1, 2), (14, 2), (15, 1), (16, 0)] {
         let mut t = Table::new();
-        t.load(&[stack("white_banner", 4), stack("red_dye", 4), creeper]);
-        t.g.inv.carried = Some(Stack { count: held, ..out });
+        t.load(&[stack("white_banner", 4), stack("red_dye", 4), creeper.clone()]);
+        t.g.inv.carried = Some(Stack { count: held, ..out.clone() });
         t.click(BACKPACK, 0, PickupAll);
-        assert_eq!(t.g.inv.carried, Some(Stack { count: held + taken, ..out }), "手上原来 {held} 面");
-        assert_eq!(t.inputs(), [Some(stack("white_banner", 4 - taken)), Some(stack("red_dye", 4 - taken)), Some(creeper)], "手上原来 {held} 面");
+        assert_eq!(t.g.inv.carried, Some(Stack { count: held + taken, ..out.clone() }), "手上原来 {held} 面");
+        assert_eq!(t.inputs(), [Some(stack("white_banner", 4 - taken)), Some(stack("red_dye", 4 - taken)), Some(creeper.clone())], "手上原来 {held} 面");
         assert_eq!(t.tick(), (taken > 0) as usize, "手上原来 {held} 面：声音");
     }
 }
@@ -381,14 +381,14 @@ fn double_click_also_takes_the_result() {
 // vanilla-extra-loom / 织布机的规则 / 双击收拢：双击还有东西的结果格什么也不做
 #[test]
 fn double_click_on_a_filled_result_does_nothing() {
-    let out = woven(stack("white_banner", 1), "creeper", "red");
+    let out = woven(&stack("white_banner", 1), "creeper", "red");
     let mut t = Table::new();
     t.load(&[stack("white_banner", 4), stack("red_dye", 4), pattern_item("creeper")]);
-    t.g.inv.carried = Some(out);
-    t.g.inv.items[9] = Some(Stack { count: 2, ..out });
+    t.g.inv.carried = Some(out.clone());
+    t.g.inv.items[9] = Some(Stack { count: 2, ..out.clone() });
     let before = t.inputs();
     t.click(RESULT, 0, PickupAll);
-    assert_eq!((t.g.inv.carried, t.slot(BACKPACK), t.inputs()), (Some(out), Some(Stack { count: 2, ..out }), before));
+    assert_eq!((t.g.inv.carried.as_ref(), t.slot(BACKPACK), t.inputs()), (Some(&out), Some(Stack { count: 2, ..out.clone() }), before));
 }
 
 // vanilla-extra-loom / 织布机的规则 / 选中的跟着走
@@ -398,20 +398,20 @@ fn selection_follows_the_pattern() {
     let (white, red, blue) = (stack("white_banner", 1), stack("red_dye", 1), stack("blue_dye", 1));
     let i = circle();
     assert_ne!(i, 0, "前提：圆形不是第一个，和自动选中的分得开");
-    t.load(&[white, red]);
+    t.load(&[white.clone(), red.clone()]);
     t.button(i as i32);
-    assert_eq!(t.slot(RESULT), Some(woven(white, "circle", "red")), "前提：选了圆形");
+    assert_eq!(t.slot(RESULT), Some(woven(&white, "circle", "red")), "前提：选了圆形");
 
     assert_eq!(t.put(DYE, blue), Some(red), "前提：换上了蓝的");
-    assert_eq!((t.selected(), t.slot(RESULT)), (i as i8, Some(woven(white, "circle", "blue"))), "换染料");
+    assert_eq!((t.selected(), t.slot(RESULT)), (i as i8, Some(woven(&white, "circle", "blue"))), "换染料");
     // 换一面旗也一样
     let black = stack("black_banner", 1);
-    assert_eq!(t.put(BANNER, black), Some(white), "前提：换上了黑的");
-    assert_eq!((t.selected(), t.slot(RESULT)), (i as i8, Some(woven(black, "circle", "blue"))), "换旗");
+    assert_eq!(t.put(BANNER, black.clone()), Some(white), "前提：换上了黑的");
+    assert_eq!((t.selected(), t.slot(RESULT)), (i as i8, Some(woven(&black, "circle", "blue"))), "换旗");
 
     let creeper = pattern_item("creeper");
-    assert_eq!(t.put(PATTERN, creeper), None, "前提：放得进");
-    assert_eq!((t.selected(), t.slot(RESULT)), (0, Some(woven(black, "creeper", "blue"))), "放进苦力怕");
+    assert_eq!(t.put(PATTERN, creeper.clone()), None, "前提：放得进");
+    assert_eq!((t.selected(), t.slot(RESULT)), (0, Some(woven(&black, "creeper", "blue"))), "放进苦力怕");
     assert_eq!(t.pick(PATTERN), Some(creeper), "前提：拿走了");
     assert_eq!((t.selected(), t.slot(RESULT)), (-1, None), "拿走以后不选");
 }
@@ -428,9 +428,9 @@ fn what_the_slots_accept() {
     cases.extend(PATTERN_ITEMS.map(|(item, _)| (pattern_item(item), PATTERN)));
     for (s, own) in cases {
         for slot in [BANNER, DYE, PATTERN, RESULT] {
-            let left = t.put(slot, s);
-            let want = if slot == own { (Some(s), None) } else { (None, Some(s)) };
-            assert_eq!((t.slot(slot), left), want, "往第 {slot} 格放 {}", s.name());
+            let left = t.put(slot, s.clone());
+            let want = if slot == own { (Some(&s), None) } else { (None, Some(&s)) };
+            assert_eq!((t.slot(slot).as_ref(), left.as_ref()), want, "往第 {slot} 格放 {}", s.name());
             t.g.inv.craft = Default::default();
         }
     }
@@ -441,28 +441,28 @@ fn what_the_slots_accept() {
 fn shift_clicks() {
     let mut t = Table::new();
     let (flag, dye, pattern, stone) = (stack("white_banner", 2), stack("red_dye", 5), pattern_item("creeper"), stack("stone", 7));
-    t.g.inv.items[9..13].copy_from_slice(&[Some(flag), Some(dye), Some(pattern), Some(stone)]);
-    for (k, s) in [flag, dye, pattern].into_iter().enumerate() {
+    t.g.inv.items[9..13].clone_from_slice(&[Some(flag.clone()), Some(dye.clone()), Some(pattern.clone()), Some(stone.clone())]);
+    for (k, s) in [&flag, &dye, &pattern].into_iter().enumerate() {
         let from = BACKPACK + k as i16;
         t.click(from, 0, QuickMove);
-        assert_eq!((t.slot(k as i16), t.slot(from)), (Some(s), None), "{} 进自己的格子", s.name());
+        assert_eq!((t.slot(k as i16).as_ref(), t.slot(from)), (Some(s), None), "{} 进自己的格子", s.name());
     }
     t.click(BACKPACK + 3, 0, QuickMove);
-    assert_eq!((t.slot(HOTBAR), t.slot(BACKPACK + 3)), (Some(stone), None), "石头从背包到快捷栏");
+    assert_eq!((t.slot(HOTBAR), t.slot(BACKPACK + 3)), (Some(stone.clone()), None), "石头从背包到快捷栏");
     t.click(HOTBAR, 0, QuickMove);
     assert_eq!((t.slot(BACKPACK), t.slot(HOTBAR)), (Some(stone), None), "石头从快捷栏到背包");
-    assert_eq!(t.inputs(), [Some(flag), Some(dye), Some(pattern)], "石头不进原料格");
+    assert_eq!(t.inputs(), [Some(flag.clone()), Some(dye.clone()), Some(pattern.clone())], "石头不进原料格");
 
     // 从原料格往回：从背包第一格起找空的（moveItemStackTo(stack, 4, 40, false)）
-    for (k, s) in [flag, dye, pattern].into_iter().enumerate() {
+    for (k, s) in [&flag, &dye, &pattern].into_iter().enumerate() {
         let to = BACKPACK + 1 + k as i16;
         t.click(k as i16, 0, QuickMove);
-        assert_eq!((t.slot(k as i16), t.slot(to)), (None, Some(s)), "{} 回到背包", s.name());
+        assert_eq!((t.slot(k as i16), t.slot(to).as_ref()), (None, Some(s)), "{} 回到背包", s.name());
     }
 
     // 从快捷栏点也进原料格
-    t.g.inv.items = [None; 36];
-    t.g.inv.items[0] = Some(dye);
+    t.g.inv.items = [const { None }; 36];
+    t.g.inv.items[0] = Some(dye.clone());
     t.click(HOTBAR, 0, QuickMove);
     assert_eq!((t.slot(DYE), t.total()), (Some(dye), 0), "快捷栏里的染料");
 }
@@ -477,11 +477,11 @@ fn shift_click_stays_when_the_slot_is_taken() {
         [stack("black_banner", 1), stack("blue_dye", 1), pattern_item("skull")],
     );
     t.load(&inside);
-    t.g.inv.items[9..12].copy_from_slice(&more.map(Some));
-    for (k, s) in more.into_iter().enumerate() {
+    t.g.inv.items[9..12].clone_from_slice(&more.clone().map(Some));
+    for (k, s) in more.iter().enumerate() {
         let from = BACKPACK + k as i16;
         t.click(from, 0, QuickMove);
-        assert_eq!(t.slot(from), Some(s), "{} 留在原处", s.name());
+        assert_eq!(t.slot(from).as_ref(), Some(s), "{} 留在原处", s.name());
     }
     assert_eq!(t.inputs(), inside.map(Some), "原料格没有变");
     assert_eq!(t.total(), 3, "物品栏里还是三样");
@@ -499,25 +499,25 @@ fn hostile_buttons() {
         t.button(id);
         assert_eq!((t.selected(), t.slot(RESULT)), (-1, None), "空的，按钮 {id}");
     }
-    t.load(&[white, stack("red_dye", 1)]);
+    t.load(&[white.clone(), stack("red_dye", 1)]);
     for id in BAD {
         t.button(id);
         assert_eq!((t.selected(), t.slot(RESULT)), (-1, None), "没选的时候，按钮 {id}");
     }
     t.button(i as i32);
-    let out = Some(woven(white, "circle", "red"));
-    assert_eq!((t.selected(), t.slot(RESULT)), (i as i8, out), "前提：选了圆形");
+    let out = Some(woven(&white, "circle", "red"));
+    assert_eq!((t.selected(), t.slot(RESULT)), (i as i8, out.clone()), "前提：选了圆形");
     for id in BAD {
         t.button(id);
-        assert_eq!((t.selected(), t.slot(RESULT)), (i as i8, out), "选着圆形，按钮 {id}");
+        assert_eq!((t.selected(), t.slot(RESULT)), (i as i8, out.clone()), "选着圆形，按钮 {id}");
         t.tick();
-        assert_eq!((t.selected(), t.slot(RESULT)), (i as i8, out), "过一刻，按钮 {id}");
+        assert_eq!((t.selected(), t.slot(RESULT)), (i as i8, out.clone()), "过一刻，按钮 {id}");
     }
     // 只有一种可选时，第 1 个就已经不在清单里了
     assert_eq!(t.put(PATTERN, pattern_item("creeper")), None, "前提：放得进");
     for id in BAD.into_iter().chain([1, i as i32]) {
         t.button(id);
-        assert_eq!((t.selected(), t.slot(RESULT)), (0, Some(woven(white, "creeper", "red"))), "放着苦力怕，按钮 {id}");
+        assert_eq!((t.selected(), t.slot(RESULT)), (0, Some(woven(&white, "creeper", "red"))), "放着苦力怕，按钮 {id}");
     }
 }
 
@@ -539,8 +539,8 @@ fn closing_or_breaking_gives_everything_back() {
             t.g.act(Action::ContainerClose { container_id: t.g.menu.id }, &mut t.w);
         }
         assert_eq!(t.g.menu.menu, None, "{what}：界面关了");
-        for s in things {
-            assert_eq!(t.count(&s), s.count as u32, "{what}：{} 都回来了", s.name());
+        for s in &things {
+            assert_eq!(t.count(s), s.count as u32, "{what}：{} 都回来了", s.name());
         }
         assert_eq!(t.total(), 3 + 5 + 1, "{what}：没有多出来的，结果没有给");
         assert!(t.g.inv.craft.iter().all(|s| s.is_none()), "{what}：原料格里不应还有一份");
@@ -557,7 +557,7 @@ fn reopening_starts_unselected() {
     t.button(circle() as i32);
     assert!(t.slot(RESULT).is_some(), "前提：选着圆形");
     t.g.act(Action::ContainerClose { container_id: t.g.menu.id }, &mut t.w);
-    t.g.inv.items = [None; 36];
+    t.g.inv.items = [const { None }; 36];
     t.open();
     t.load(&things);
     assert_eq!((t.selected(), t.slot(RESULT)), (-1, None), "再打开要重新选");

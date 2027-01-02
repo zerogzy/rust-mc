@@ -91,7 +91,7 @@ fn edit<R>(g: &mut Game, f: impl FnOnce(&mut Edits) -> R) -> R {
 
 /// 用改名为 `零件` 的方块物品把 `name` 放在 `p`（客户端放好方块后调 `Edits::unpack`），确认方块实体记住了名字。
 fn place_named(g: &mut Game, p: IVec3, name: &str) {
-    let named = Stack { title: Name::new("零件"), ..stack(name, 1) };
+    let named = stack(name, 1).with_title(Name::new("零件"));
     let b = block(name);
     edit(g, |e| {
         e.set(p, b);
@@ -125,7 +125,7 @@ fn 写明的掉落带名字() {
     place_named(&mut g, p, "rmc_test_a:bin");
     place_named(&mut g, q, "rmc_test_a:crate");
     let bin = dropped(&mut g, p, "rmc_test_a:bin");
-    assert_eq!(bin.title.as_str(), "零件", "bin 掉的物品名字应是 零件");
+    assert_eq!(bin.title().as_str(), "零件", "bin 掉的物品名字应是 零件");
     let krate = dropped(&mut g, q, "rmc_test_a:crate");
-    assert_eq!(krate.title.as_str(), "", "crate 掉的物品不应有自定义名字");
+    assert_eq!(krate.title().as_str(), "", "crate 掉的物品不应有自定义名字");
 }

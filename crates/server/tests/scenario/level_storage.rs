@@ -763,7 +763,7 @@ fn 主世界恢复高度后熔炉里的物品还在() {
     r.set(moving_at, moving_block);
     r.g.lv.moving.insert(moving_at, movement);
     r.set(wall_at, world::STONE);
-    r.g.lv.frames.push(frame);
+    r.g.lv.frames.push(frame.clone());
     assert!(r.g.lv.game_rules.set(Rule::ENTITY_DROPS, 0));
     r.close();
     let world_json = root.world().join("world.json");
@@ -782,7 +782,7 @@ fn 主世界恢复高度后熔炉里的物品还在() {
     assert!(r.g.lv.waiting().contains(&(20, 0, button_at, false, TICK_VANILLA)), "前提：缩小高度后仍读到按钮的计划刻");
     assert_eq!(r.g.mobs.hives[&hive_at].bees, [guest], "前提：缩小高度后仍读到巢里的蜜蜂");
     assert_eq!(r.g.lv.moving.get(&moving_at), Some(&movement), "前提：缩小高度后仍读到移动中的方块");
-    assert_eq!(r.g.lv.frames, [frame], "前提：缩小高度后仍读到展示框和其中的物品");
+    assert_eq!(r.g.lv.frames.as_slice(), std::slice::from_ref(&frame), "前提：缩小高度后仍读到展示框和其中的物品");
     assert!(!r.g.lv.game_rules.on(Rule::ENTITY_DROPS), "前提：实体掉落已关闭");
     assert!(r.g.tick(&mut r.w, &mut NoHost).ran, "前提：熔炉所在的列加载后，主世界走了一刻");
     // 让按钮的计划刻到期，并跨过活塞落定和蜂巢、展示框的支撑检查。
@@ -807,7 +807,7 @@ fn 主世界恢复高度后熔炉里的物品还在() {
     check_block(&r.w, moving_at, moving_block);
     assert_eq!(r.g.lv.moving.get(&moving_at), Some(&movement), "恢复高度后应读回活塞推动的方块和原来的进度");
     check_block(&r.w, wall_at, world::STONE);
-    assert_eq!(r.g.lv.frames, [frame], "恢复高度后应读回原来的展示框和其中的物品");
+    assert_eq!(r.g.lv.frames.as_slice(), std::slice::from_ref(&frame), "恢复高度后应读回原来的展示框和其中的物品");
     check_block(&r.w, button_at, button);
     assert!(r.g.lv.waiting().contains(&(0, 0, button_at, false, TICK_VANILLA)), "恢复高度后应读回已到期的按钮计划刻");
     assert!(r.g.tick(&mut r.w, &mut NoHost).ran, "前提：恢复高度的主世界走了一刻");
@@ -834,8 +834,8 @@ fn 主世界抬高底部后照常处理虚空中的实体和玩家() {
     assert_eq!(r.g.lv.kind.height.min_y(), -64, "前提：原来是普通超平坦世界");
     load_origin(&r.g, &mut r.w);
     r.g.place(player_at, 0.0, 0.0);
-    r.g.lv.stands.push(Stand { pos: stand_at, old: stand_at, vel: DVec3::ZERO, yaw: 0.0, gear, hit: 0, on_ground: true, key: 0 });
-    r.g.drops.spawn_item(drop_at, DVec3::ZERO, diamond, 10);
+    r.g.lv.stands.push(Stand { pos: stand_at, old: stand_at, vel: DVec3::ZERO, yaw: 0.0, gear: gear.clone(), hit: 0, on_ground: true, key: 0 });
+    r.g.drops.spawn_item(drop_at, DVec3::ZERO, diamond.clone(), 10);
     r.close();
 
     let pack = pack_flat_overworld(&root, "raised-overworld", 16, 384, world::flat::default_settings()["settings"].clone());
@@ -844,9 +844,9 @@ fn 主世界抬高底部后照常处理虚空中的实体和玩家() {
     assert_eq!((height.min_y(), height.max_y(), height.void()), (16, 399, -48.0), "前提：数据包抬高了建筑底部和虚空界线");
     load_origin(&r.g, &mut r.w);
     let [stand] = r.g.lv.stands.as_slice() else { panic!("前提：走刻前读回了唯一的盔甲架") };
-    assert_eq!((stand.pos, stand.gear), (stand_at, gear));
+    assert_eq!((stand.pos, &stand.gear), (stand_at, &gear));
     let [drop] = r.g.drops.list.as_slice() else { panic!("前提：走刻前读回了唯一的掉落物") };
-    assert_eq!((drop.pos, drop.stack), (drop_at, diamond));
+    assert_eq!((drop.pos, &drop.stack), (drop_at, &diamond));
     assert_eq!(r.g.player.mode, GameMode::Survival);
     assert_eq!(r.g.player.pos, player_at, "应把玩家读回原来的位置");
     assert_eq!(r.g.player.vitals.health, 20.0, "前提：玩家走刻之前满血");
@@ -1042,15 +1042,15 @@ fn 洞穴的level_json写失败后钻石不丢不重() {
         add_flat_cave(&root);
         let cave = dimension_dir(&root.world(), Identifier::parse(CAVE).unwrap());
         let path = cave.join("level.json");
-        let before = if deposit { (Some(diamond), None) } else { (None, Some(diamond)) };
+        let before = if deposit { (Some(&diamond), None) } else { (None, Some(&diamond)) };
         let after = (before.1, before.0);
 
         let mut r = with.open(&root);
         load_origin(&r.g, &mut r.w);
         r.set(at, chest);
-        r.g.inv.items[0] = before.0;
+        r.g.inv.items[0] = before.0.cloned();
         let mut items = vec![None; level::slot_count(chest)];
-        items[0] = before.1;
+        items[0] = before.1.cloned();
         r.g.lv.restore(at, level::kind(chest), BlockEntity { items, ..Default::default() });
         r.close();
         let cave_before = bytes(&path);
@@ -1060,9 +1060,9 @@ fn 洞穴的level_json写失败后钻石不丢不重() {
         check_block(&r.w, at, chest);
         let player_slot = &mut r.g.inv.items[0];
         let chest_slot = &mut r.g.lv.entities.get_mut(&at).expect("前提：读回了主世界的箱子").items[0];
-        assert_eq!((*player_slot, *chest_slot), before, "{tag}：前提是转移前的存档已写好");
+        assert_eq!((player_slot.as_ref(), chest_slot.as_ref()), before, "{tag}：前提是转移前的存档已写好");
         std::mem::swap(player_slot, chest_slot);
-        assert_eq!((*player_slot, *chest_slot), after, "{tag}：前提是钻石已转移");
+        assert_eq!((player_slot.as_ref(), chest_slot.as_ref()), after, "{tag}：前提是钻石已转移");
 
         // 用非空目录占住临时文件路径，直到最后一次保存的线程结束。
         let tmp = cave.join("level.json.tmp");
@@ -1083,7 +1083,7 @@ fn 洞穴的level_json写失败后钻石不丢不重() {
         let chest_items = &r.g.lv.entities.get(&at).expect("应读回主世界的箱子").items;
         let diamonds: u32 = r.g.inv.items.iter().chain(chest_items).flatten().filter(|s| s.id == diamond.id).map(|s| u32::from(s.count)).sum();
         assert_eq!(diamonds, 1, "{tag}：重开后玩家物品栏和箱子合起来应恰好有一颗钻石");
-        let restored = (r.g.inv.items[0], chest_items[0]);
+        let restored = (r.g.inv.items[0].as_ref(), chest_items[0].as_ref());
         assert!(restored == before || restored == after, "{tag}：玩家和箱子应一起恢复到同一次保存的状态，实际为 {restored:?}");
     }
 }

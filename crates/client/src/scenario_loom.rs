@@ -41,7 +41,7 @@ fn layer(pattern: &str, color: &str) -> Layer {
 
 /// 开着的织布机里：三个原料格，结果，多发的数据（选中了第几种）。
 fn inside(g: &Game) -> ([Slot; 3], Slot, Vec<u8>) {
-    ([g.inv.craft[0], g.inv.craft[1], g.inv.craft[2]], g.menu.get(&g.inv, SlotRef::Result), g.menu.payload.clone())
+    ([g.inv.craft[0].clone(), g.inv.craft[1].clone(), g.inv.craft[2].clone()], g.menu.get(&g.inv, SlotRef::Result), g.menu.payload.clone())
 }
 
 fn is_open(g: &Game) -> bool {
@@ -76,7 +76,7 @@ fn shift(p: &mut Party, name: &str, slot: i16) {
 
 /// 物品栏 36 格里的东西。
 fn bag(g: &Game) -> Vec<Stack> {
-    g.inv.items.iter().flatten().copied().collect()
+    g.inv.items.iter().flatten().cloned().collect()
 }
 
 // vanilla-extra-loom / 织布机的界面 / 联机
@@ -109,7 +109,7 @@ fn 联机() {
         // 两个人都开着
         open(&mut p, "Alice");
         open(&mut p, "Bob");
-        let empty = ([None; 3], None, vec![-1i8 as u8]);
+        let empty = ([const { None }; 3], None, vec![-1i8 as u8]);
         both(&mut p, "Alice", "Alice 的是空的", &empty);
         both(&mut p, "Bob", "Bob 的是空的", &empty);
 
@@ -123,9 +123,9 @@ fn 联机() {
         r.act(Action::ContainerButtonClick { container_id, button_id: circle as i32 });
         p.wait("Alice 的结果出来了", |p| inside(&p.client("Alice").c.game).1.is_some());
         let alice = p.there("Alice", |g| inside(g));
-        assert_eq!((alice.0, &alice.2), ([st("white_banner"), st("red_dye"), None], &vec![circle as u8]));
-        let made = alice.1.expect("服务器上也有结果");
-        assert_eq!((made.name(), made.count, layers(&made)), ("white_banner", 1, vec![layer("circle", "red")]));
+        assert_eq!((&alice.0, &alice.2), (&[st("white_banner"), st("red_dye"), None], &vec![circle as u8]));
+        let made = alice.1.as_ref().expect("服务器上也有结果");
+        assert_eq!((made.name(), made.count, layers(made)), ("white_banner", 1, vec![layer("circle", "red")]));
         both(&mut p, "Alice", "Alice 的两边一样", &alice);
         // 多走几刻，漏过去的也该到了
         p.run(10);
@@ -138,9 +138,9 @@ fn 联机() {
         }
         p.wait("Bob 的结果出来了", |p| inside(&p.client("Bob").c.game).1.is_some());
         let bob = p.there("Bob", |g| inside(g));
-        assert_eq!((bob.0, &bob.2), ([st("black_banner"), st("lime_dye"), st("creeper_banner_pattern")], &vec![0]));
-        let bobs = bob.1.expect("服务器上也有结果");
-        assert_eq!((bobs.name(), bobs.count, layers(&bobs)), ("black_banner", 1, vec![layer("creeper", "lime")]));
+        assert_eq!((&bob.0, &bob.2), (&[st("black_banner"), st("lime_dye"), st("creeper_banner_pattern")], &vec![0]));
+        let bobs = bob.1.as_ref().expect("服务器上也有结果");
+        assert_eq!((bobs.name(), bobs.count, layers(bobs)), ("black_banner", 1, vec![layer("creeper", "lime")]));
         both(&mut p, "Bob", "Bob 的两边一样", &bob);
         p.run(10);
         assert_eq!(p.there("Alice", |g| inside(g)), alice, "服务器上 Alice 的没有变");
@@ -157,8 +157,9 @@ fn 联机() {
 
         // 各拿到各的
         for (name, got) in [("Alice", made), ("Bob", bobs)] {
-            assert_eq!(p.there(name, |g| bag(g)), [got], "服务器上 {name} 的物品栏");
-            p.wait(&format!("{name} 的客户端上也拿到了"), |p| bag(&p.client(name).c.game) == [got]);
+            let want = std::slice::from_ref(got);
+            assert_eq!(p.there(name, |g| bag(g)).as_slice(), want, "服务器上 {name} 的物品栏");
+            p.wait(&format!("{name} 的客户端上也拿到了"), |p| bag(&p.client(name).c.game).as_slice() == want);
         }
     });
 }
@@ -189,7 +190,7 @@ impl Desk {
         let mut gui = Gui::new(None, None, "zh_cn");
         gui.size = UI;
         let sc = Screen::try_block(menu, loom, &c.game.lv, UI, &[[false; 2]; 4]).expect("应打得开界面");
-        c.game.inv.craft[..2].copy_from_slice(&[Stack::named("white_banner", 4), Stack::named("red_dye", 4)]);
+        c.game.inv.craft[..2].clone_from_slice(&[Stack::named("white_banner", 4), Stack::named("red_dye", 4)]);
         let mut d = Self { c, w, gui, sc };
         d.draw();
         d

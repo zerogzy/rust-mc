@@ -301,9 +301,9 @@ fn 不限距离和物品上的标记随存档() {
     let unlimited = |lv: &Level| lv.maps.iter().map(|m| m.unlimited).collect::<Vec<_>>();
     let back = open();
     assert_eq!(unlimited(&back), [true, false], "和存之前一样");
-    let framed = back.frames[0].item.expect("框里还有图");
+    let framed = back.frames[0].item.as_ref().expect("框里还有图");
     assert_eq!(framed.tag, 1);
-    let got = sim::components::get(&framed, "minecraft:map_decorations").expect("标记还在");
+    let got = sim::components::get(framed, "minecraft:map_decorations").expect("标记还在");
     assert!(sim::components::equal(&got, &mark), "{got}");
 
     // 改成旧存档的样子：地图没有这一项。它是哪一项：两张图只差这个，假的不写。备份也删掉，免得读到它
@@ -480,12 +480,12 @@ fn 没有编号的地图在手里不展开() {
             let item = Some(numbered(name, tag));
             let inv = &mut s.c.game.inv;
             inv.selected = 0;
-            if off { inv.offhand = item } else { inv.items[0] = item }
+            if off { inv.offhand = item.clone() } else { inv.items[0] = item.clone() }
             for _ in 0..20 {
                 s.c.frame(0.05, &mut Ground, &mut s.fx);
             }
             let inv = &s.c.game.inv;
-            assert_eq!(if off { inv.offhand } else { inv.items[0] }, item, "前提：手里还是这一件，编号没变");
+            assert_eq!(if off { &inv.offhand } else { &inv.items[0] }, &item, "前提：手里还是这一件，编号没变");
             received(&mut s);
             let (mut gui, mut maps, mut v) = (Gui::new(None, None, "zh_cn"), Maps::default(), Verts::default());
             s.c.entity_vertices(s.c.game.player.pos, &mut v, |_, _, _| (15, 0), Some(&mut gui), &mut maps);
@@ -573,7 +573,7 @@ fn 原料格里探险地图的图交给界面() {
         let mut gui = Gui::new(None, None, "zh_cn");
         gui.size = (427.0, 240.0);
         for (item, want, what) in [(numbered(EXPLORER, 1), seen, "探险地图"), (numbered("paper", 0), None, "对照：纸")] {
-            s.c.game.inv.craft[..2].copy_from_slice(&[Some(item), None]);
+            s.c.game.inv.craft[..2].clone_from_slice(&[Some(item), None]);
             // 和 main.rs 一样，画之前叫
             sc.watch_maps(&s.c.game.inv, &s.c.replica.maps);
             let mut cv = Canvas::new(1.0, gui.atlas.white);

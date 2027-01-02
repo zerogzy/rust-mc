@@ -491,7 +491,7 @@ fn item_name_before(g: &mut Gui, cv: &mut Canvas, inv: &Inventory, creative: boo
             let x = ((g.size.0 - w) / 2.0).floor();
             let y = h - 59.0 + if creative { 14.0 } else { 0.0 };
             // black_box：颜色的低位让编译器推成常量时，编译这个函数要几十 GB 内存（`docs/lessons.md`）
-            g.font.draw_as(cv, &mut g.atlas, &name, x, y, std::hint::black_box((alpha << 24) | 0xFF_FFFF), true, !s.title.is_empty());
+            g.font.draw_as(cv, &mut g.atlas, &name, x, y, std::hint::black_box((alpha << 24) | 0xFF_FFFF), true, !s.title().is_empty());
         }
     }
 }
@@ -591,7 +591,7 @@ fn nobody_subscribed_same_vertices() {
     g.scale = SCALE as u32;
     let mut inv = stones();
     inv.pop[0] = 3;
-    inv.items[1] = Some(Stack { damage: 100, title: sim::item::Name::new("rmc test name"), ..stack("iron_pickaxe", 1) });
+    inv.items[1] = Some(Stack { damage: 100, ..stack("iron_pickaxe", 1) }.with_title(sim::item::Name::new("rmc test name")));
     // 图标每帧限量画，先逐个画好，两边才拿到同样的图
     for s in [stack("stone", 1), stack("iron_pickaxe", 1), stack("stick", 1)] {
         g.icons.frame();

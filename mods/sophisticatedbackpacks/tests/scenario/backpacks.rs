@@ -77,12 +77,12 @@ fn 合成升级修理只留诅咒() {
     {
         let store = r.store();
         let mut lv = store.lock();
-        let u = sophisticatedbackpacks::packs::upgrade_index(lv.backpacks[i].upgrades[0].unwrap().tag).expect("前提：装着合成升级");
-        lv.upgrades[u].slots[0] = Some(sim::item::Stack { comps, damage: 200, ..sword });
+        let u = sophisticatedbackpacks::packs::upgrade_index(lv.backpacks[i].upgrades[0].as_ref().unwrap().tag).expect("前提：装着合成升级");
+        lv.upgrades[u].slots[0] = Some(sim::item::Stack { damage: 200, ..sword.clone() }.with_comps(comps));
         lv.upgrades[u].slots[1] = Some(sim::item::Stack { damage: 200, ..sword });
     }
     act(&mut r, PackAct::Click(Cell::Result, false));
-    let out = r.g.inv.carried.expect("修得出来");
+    let out = r.g.inv.carried.as_ref().expect("修得出来");
     assert_eq!((out.name(), read(&out, ENCHANTMENTS)), ("iron_sword", vec![("t:bad".to_string(), 1)]));
 }
 
@@ -175,12 +175,12 @@ fn next_tier_keeps_everything() {
     let mut old = with_colors(own("backpack").unwrap(), [RED, YELLOW]);
     let store = Store::default();
     let i = store.lock().pack_of(&mut old).unwrap();
-    old.title = sim::item::Name::new("七");
+    old.set_title(sim::item::Name::new("七"));
     let c = st("copper_ingot", 1);
     let made = sim::rules::rules().craft(&[c.clone(), c.clone(), c.clone(), c.clone(), Some(old.clone()), c.clone(), c.clone(), c.clone(), c], 3).expect("合得出铜背包");
     assert_eq!(made.id, own("copper_backpack").unwrap().id);
-    assert_eq!((made.title.clone(), colors(&made), made.tag), (old.title, [RED, YELLOW], old.tag));
-    assert_eq!(made.title.as_str(), "七");
+    assert_eq!((made.title(), colors(&made), made.tag), (old.title(), [RED, YELLOW], old.tag));
+    assert_eq!(made.title().as_str(), "七");
     assert_eq!(store.lock().pack_of(&mut { made }), Some(i), "还是同一份内容");
 }
 

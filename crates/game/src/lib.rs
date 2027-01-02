@@ -24,6 +24,7 @@ pub mod past;
 pub mod rivals;
 pub mod spawn;
 mod state;
+mod orbs;
 pub mod projector;
 pub mod step;
 pub mod still_valid;

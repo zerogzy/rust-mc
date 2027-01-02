@@ -1,4 +1,4 @@
-//! 老鼠、麻雀、稻草人的模型（`data/models.txt`，`tools/农夫导出/模型.py` 生成）和关键帧动作。
+//! 老鼠、麻雀、稻草人的模型（`data/models.txt`，`mods/farmers_dislikes/tools/模型.py` 生成）和关键帧动作。
 //!
 //! 一行一条：
 //! - `layer <名字> <贴图宽> <贴图高>`：下面都是这一种的

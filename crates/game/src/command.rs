@@ -160,6 +160,21 @@ impl<W: EditWorld> Host for Seen<'_, '_, W> {
     fn player_mut(&mut self) -> &mut Player {
         &mut self.g.player
     }
+    fn gain(&mut self, g: sim::experience::Gain) {
+        use sim::hooks::Cmd;
+        use sim::level::Event;
+        let from = self.g.lv.events.len();
+        crate::bus::gain(&mut self.g.lv, &*self.w.0, &mut self.g.player, &self.g.inv, g);
+        // /experience 的目标可能只是临时换上来的玩家。等收命令时已换回执行者，先写明收件人。
+        if !self.g.others.is_empty() && self.g.lv.events.len() > from {
+            let events = self.g.lv.events.split_off(from);
+            let who = self.g.id;
+            self.g.lv.events.extend(events.into_iter().map(|e| match e {
+                Event::Cmd(c) if c.for_player() && !matches!(c, Cmd::To(..)) => Event::Cmd(Cmd::To(who, Box::new(c))),
+                e => e,
+            }));
+        }
+    }
     fn ids(&self) -> Vec<u32> {
         self.g.join_order()
     }
@@ -181,6 +196,9 @@ impl<W: EditWorld> Host for Seen<'_, '_, W> {
     }
     fn mobs(&self) -> &Mobs {
         &self.g.mobs
+    }
+    fn prepare_damage(&mut self, by: u32) {
+        self.g.prepare_mob_damage(by);
     }
     fn with_mobs(&mut self, f: &mut dyn FnMut(&mut Mobs, &dyn View)) {
         f(&mut self.g.mobs, &self.w)
@@ -373,6 +391,18 @@ impl<W: EditWorld> Host for Seen<'_, '_, W> {
 pub type Lines = Vec<(String, u32)>;
 
 impl Game {
+    /// 命令和模组都能在生物停刻时击杀，按动手时的规则和装备结算。
+    pub(crate) fn prepare_mob_damage(&mut self, by: u32) {
+        self.mobs.world.drops = self.lv.game_rules.on(sim::gamerules::Rule::MOB_DROPS);
+        let gear = self.people().find(|p| p.id == by).map(|p| {
+            let [feet, legs, chest, head] = p.inv.armor.clone();
+            [p.inv.selected_stack(), p.inv.offhand.clone(), feet, legs, chest, head]
+        });
+        if let Some(gear) = gear {
+            self.mobs.gear.insert(by, gear);
+        }
+    }
+
     /// 本地玩家是谁：命令里的名字和 UUID。
     pub fn set_me(&mut self, me: sim::commands::Me) {
         self.cmd.engine.me = me.clone();

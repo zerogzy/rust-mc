@@ -1,4 +1,4 @@
-//! 枪械模组（Point Blank）的物品表：tools\枪械导出\导出.py 生成，别手改。
+//! 枪械模组（Point Blank）的物品表：mods\pointblank\tools\导出.py 生成，别手改。
 
 /// (名字, 一格最多几个)
 #[rustfmt::skip]
