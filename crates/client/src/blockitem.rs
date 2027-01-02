@@ -403,6 +403,11 @@ fn emit_quads<'a>(out: &mut Verts, list: impl Iterator<Item = &'a Quad>, m: &Mat
         let list = if q.flags & qflag::TRANSLUCENT != 0 { &mut out.glass } else { &mut out.solid };
         for i in [0, 1, 2, 2, 3, 0] {
             let mut kind = 1 | (foil << 8);
+            // 合成盾牌纹样的图集没有数组层号。保留搬进图集前的坐标，光效不能跟着格子移动。
+            let layer = if tex == 3 && foil == 1 {
+                let [u, v] = q.uv[i].map(|x| (x.clamp(0.0, 1.0) * 65535.0).round() as u32);
+                u | (v << 16)
+            } else { layer };
             if foil == 3 {
                 // 高 22 位各存一个带偏移的定点数，顶点着色器解出以后再插值。
                 let [u, v] = decal_uv(q.pos[i], q.dir(), hand)

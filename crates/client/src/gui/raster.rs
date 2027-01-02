@@ -13,6 +13,8 @@ pub fn foil<'a>(images: &'a [Vec<u8>; 2], tri: &[gfx::EntityVertex]) -> Option<(
         let e = &tri[i];
         if kind == 3 {
             [e.info[2] >> 10 & 2047, e.info[2] >> 21].map(|x| (x as f32 - 1024.0) / 4096.0)
+        } else if !armor && e.info[0] == 3 {
+            [e.info[1] & 65535, e.info[1] >> 16].map(|x| x as f32 / 65535.0 * 0.5)
         } else if armor && e.info[0] == 0 {
             [(e.info[1] & 65535) as f32 / 64.0 * 0.16, (e.info[1] >> 16) as f32 / 32.0 * 0.16]
         } else if armor {

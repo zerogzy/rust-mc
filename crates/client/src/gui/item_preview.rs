@@ -34,7 +34,7 @@ pub fn image(g: &mut Gui, id: &str, s: &Stack, side: f32, size: f32, rot: [f32; 
         if tri[0].info[0] == 3 {
             let Some((px, uv)) = crate::cloth::locate([0, 1, 2].map(|i| tri[i].uv)) else { continue };
             let v = |i: usize| V { u: uv[i][0], v: uv[i][1], ..vs[i] };
-            r.tri(&Texture { w: 64, h: 64, px: &px }, v(0), v(1), v(2), false);
+            r.tri_foil(&Texture { w: 64, h: 64, px: &px }, v(0), v(1), v(2), false, super::raster::foil(&g.glint, tri));
             continue;
         }
         let layer = tri[0].info[1] | if tri[0].info[0] == 2 { world::visual::BIG } else { 0 };

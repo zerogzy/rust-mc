@@ -98,7 +98,7 @@ impl Preview {
                 // 头上戴的旗帜：图案合在图集的格子里
                 let Some((px, uv)) = crate::cloth::locate([0, 1, 2].map(|i| [vs[i].u, vs[i].v])) else { continue };
                 let v = |i: usize| V { u: uv[i][0], v: uv[i][1], ..vs[i] };
-                r.tri(&Texture { w: 64, h: 64, px: &px }, v(0), v(1), v(2), false);
+                r.tri_foil(&Texture { w: 64, h: 64, px: &px }, v(0), v(1), v(2), false, foil);
             } else if let Some(t) = gui.icons.texture(tri[0].info[1] | if tri[0].info[0] == 2 { world::visual::BIG } else { 0 }) {
                 r.tri_foil(&t, vs[0], vs[1], vs[2], k * 3 >= solid, foil);
             }

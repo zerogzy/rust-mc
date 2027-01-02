@@ -72,6 +72,9 @@ fn vs_main(
     o.info = info;
     o.foil = (info.z >> 8u) & 3u;
     o.foil_uv = uv;
+    if info.x == 3u && o.foil == 1u {
+        o.foil_uv = vec2<f32>(f32(info.y & 65535u), f32(info.y >> 16u)) / 65535.0;
+    }
     if info.x == 0u && o.foil == 2u {
         o.foil_uv = vec2<f32>(f32(info.y & 65535u), f32(info.y >> 16u)) / 64.0;
     }
