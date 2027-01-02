@@ -1,7 +1,7 @@
 //! 屠宰工艺（Butchercraft）的移植：肉钩、屠宰台、绞肉机、尸体和各种肉、动物头、兽皮、衣服、屠宰刀、肥皂和几个效果
 //! （openspec 变更 butchercraft-mod，`specs/butchercraft`）。
 //!
-//! 方块、外形、配方、盒子模型在 `tables/`（`tools/屠宰导出/导出.py` 写的）；规则在 [`station`]、[`grinder`]、[`items`]、[`effects`]、
+//! 方块、外形、配方、盒子模型在 `tables/`（`mods/butchercraft/tools/导出.py` 写的）；规则在 [`station`]、[`grinder`]、[`items`]、[`effects`]、
 //! [`animals`]，画面在 [`client`]。
 
 /// 自带的贴图、模型、文字、配方、掉落表。

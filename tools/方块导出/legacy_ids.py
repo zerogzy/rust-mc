@@ -141,7 +141,7 @@ def from_jar(pattern, ns):
 # ---------------- 对 ----------------
 
 def ours(p):
-    # WarBorn 的路径里有 -，当初改成了 _（tools/WarBorn导出/导出.py 的 ours）
+    # WarBorn 的路径里有 -，当初改成了 _（mods/warbornrenewed/tools/导出.py 的 ours）
     return p.replace("-", "_")
 
 def candidates(kind, n, legacy):
@@ -181,7 +181,7 @@ def main():
             rows.append((kind, n, MANUAL[(kind, n)][0]))
             continue
         c = candidates(kind, n, names_of[kind])
-        # 为家具模组补的苍白橡木款（26.3 新加的木头，原模组 1.21.1 没有；tools/家具导出/导出.py 照深色橡木的抄了一份）
+        # 为家具模组补的苍白橡木款（26.3 新加的木头，原模组 1.21.1 没有；mods/refurbished_furniture/tools/导出.py 照深色橡木的抄了一份）
         if not c and n.startswith("pale_oak_") and "dark_oak_" + n[len("pale_oak_"):] in SRC["refurbished_furniture"][0 if kind == "b" else 1]:
             c = {("refurbished_furniture", n, False)}
         if len(c) == 1:

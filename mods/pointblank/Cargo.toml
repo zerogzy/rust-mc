@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 
 # Point Blank 的移植（openspec 变更 pointblank-mod）。只依赖 modapi。
-# assets/、data/、tables/ 和 src/{table.rs,resources.in} 由 tools/枪械导出/导出.py 从资源库写出来。
+# assets/、data/、tables/ 和 src/{table.rs,resources.in} 由 mods/pointblank/tools/导出.py 从资源库写出来。
 
 [dependencies]
 modapi = { path = "../../crates/modapi" }

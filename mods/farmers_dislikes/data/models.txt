@@ -1,4 +1,4 @@
-# 农夫琐事2 三个 Model 类的 createBodyLayer（tools/农夫导出/模型.py 生成，格式见 client/model.rs）
+# 农夫琐事2 三个 Model 类的 createBodyLayer（mods/farmers_dislikes/tools/模型.py 生成，格式见 client/model.rs）
 layer rat 32 32
 part root - 0 20.5076 1.41318 0 0 0
 part head root 0 0.17573 -4.97985 0 0 0
